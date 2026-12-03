@@ -3,6 +3,7 @@ import os
 import html
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Avatar Creator AI",
@@ -95,7 +96,7 @@ MOODS = [
 
 
 # --------------------------------------------------
-# BUILT-IN SVG AVATAR GENERATOR
+# SVG AVATAR GENERATOR
 # --------------------------------------------------
 
 def svg_avatar(prompt, style, mood):
@@ -115,8 +116,10 @@ def svg_avatar(prompt, style, mood):
     safe_style = html.escape(style.upper())
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg"
-    width="640" height="640" viewBox="0 0 512 512"
-    role="img" aria-label="Avatar preview">
+    width="100%" height="auto"
+    viewBox="0 0 512 512"
+    role="img" aria-label="Avatar preview"
+    style="display:block;max-width:640px;margin:auto;">
 
     <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -180,8 +183,11 @@ def svg_avatar(prompt, style, mood):
     <rect x="115" y="420" width="282" height="42"
         rx="21" fill="#FFFFFF" opacity=".18"/>
 
-    <text x="256" y="447" font-family="Arial,sans-serif"
-        font-size="15" text-anchor="middle" fill="#FFFFFF"
+    <text x="256" y="447"
+        font-family="Arial,sans-serif"
+        font-size="15"
+        text-anchor="middle"
+        fill="#FFFFFF"
         font-weight="700">{safe_style}</text>
 
     </svg>"""
@@ -194,8 +200,8 @@ def svg_avatar(prompt, style, mood):
 def request_ai_image(prompt, style, mood):
     if not HF_TOKEN:
         return None, (
-            "No Hugging Face token configured. "
-            "The built-in SVG avatar was used."
+            "Hugging Face token is not configured. "
+            "The built-in SVG avatar is being displayed."
         )
 
     url = (
@@ -226,10 +232,7 @@ def request_ai_image(prompt, style, mood):
             "content-type", ""
         )
 
-        if (
-            response.ok
-            and content_type.startswith("image/")
-        ):
+        if response.ok and content_type.startswith("image/"):
             return (
                 response.content,
                 content_type
@@ -237,7 +240,7 @@ def request_ai_image(prompt, style, mood):
 
         message = (
             "The AI provider did not return an image. "
-            "Check your token, model access, and provider availability."
+            "Check the API token, model access, and provider availability."
         )
 
         try:
@@ -253,14 +256,13 @@ def request_ai_image(prompt, style, mood):
 
     except requests.RequestException:
         return None, (
-            "Could not reach the AI provider. "
+            "Could not connect to the AI provider. "
             "Check your internet connection and try again."
         )
 
 
 # --------------------------------------------------
-# SESSION STATE INITIALIZATION
-# IMPORTANT: DO THIS BEFORE CREATING WIDGETS
+# INITIALIZE SESSION STATE BEFORE WIDGETS
 # --------------------------------------------------
 
 if "prompt" not in st.session_state:
@@ -287,21 +289,19 @@ if "avatar_mime" not in st.session_state:
 
 # --------------------------------------------------
 # PRESET CALLBACK
-# MUST RUN BEFORE THE NEXT WIDGET RENDER
+# This runs before widgets are recreated.
 # --------------------------------------------------
 
 def apply_preset(name):
     preset = PRESETS[name]
 
-    # Safe: Streamlit executes this callback before
-    # rerunning the script and rendering the widgets.
     st.session_state["prompt"] = preset["prompt"]
     st.session_state["style"] = preset["style"]
     st.session_state["mood"] = preset["mood"]
 
 
 # --------------------------------------------------
-# LIGHT THEME AND READABLE UI
+# LIGHT THEME
 # --------------------------------------------------
 
 st.markdown("""
@@ -543,8 +543,6 @@ with left:
     with st.container(border=True):
         st.subheader("① Describe your avatar")
 
-        # Do not assign to st.session_state["prompt"]
-        # after this widget is instantiated.
         prompt = st.text_area(
             "What should your avatar look like?",
             key="prompt",
@@ -588,9 +586,7 @@ with left:
                     args=(name,)
                 )
 
-                st.caption(
-                    PRESETS[name]["mood"]
-                )
+                st.caption(PRESETS[name]["mood"])
 
         clicked = st.button(
             "✦ Generate my avatar ↗",
@@ -599,8 +595,7 @@ with left:
         )
 
         st.caption(
-            "Without an API key, the built-in SVG generator "
-            "creates a demo avatar."
+            "You can create a demo avatar without an API token."
         )
 
         if clicked:
@@ -620,13 +615,14 @@ with left:
                         current_mood
                     )
 
-                    if ai_result:
+                    if ai_result is not None:
                         image_bytes, content_type = ai_result
 
                         st.session_state["avatar_bytes"] = image_bytes
                         st.session_state["avatar_kind"] = "image"
                         st.session_state["avatar_mime"] = content_type
                         st.session_state["avatar_message"] = message
+
                     else:
                         svg = svg_avatar(
                             current_prompt,
@@ -645,7 +641,7 @@ with left:
 
 
 # --------------------------------------------------
-# RIGHT PANEL: PREVIEW AND DOWNLOAD
+# RIGHT PANEL: AVATAR PREVIEW AND DOWNLOAD
 # --------------------------------------------------
 
 with right:
@@ -653,35 +649,78 @@ with right:
         st.subheader("③ Your creation")
         st.caption("LIVE PREVIEW")
 
-        if st.session_state["avatar_bytes"]:
+        if st.session_state["avatar_bytes"] is not None:
+
             if st.session_state["avatar_kind"] == "svg":
+                # FIX: Render SVG in a dedicated HTML component.
                 svg_markup = (
                     st.session_state["avatar_bytes"].decode("utf-8")
                 )
 
-                st.markdown(
-                    '<div style="max-width:440px;margin:auto;'
-                    'border-radius:20px;overflow:hidden">'
-                    f'{svg_markup}'
-                    '</div>',
-                    unsafe_allow_html=True
+                components.html(
+                    f"""
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <meta name="viewport"
+                              content="width=device-width, initial-scale=1">
+                        <style>
+                            * {{
+                                box-sizing: border-box;
+                            }}
+                            html, body {{
+                                margin: 0;
+                                padding: 0;
+                                width: 100%;
+                                background: #FFFFFF;
+                                overflow: hidden;
+                            }}
+                            .avatar-wrapper {{
+                                width: 100%;
+                                max-width: 440px;
+                                margin: 0 auto;
+                                overflow: hidden;
+                                border-radius: 20px;
+                            }}
+                            svg {{
+                                display: block;
+                                width: 100%;
+                                height: auto;
+                            }}
+                        </style>
+                    </head>
+                    <body>
+                        <div class="avatar-wrapper">
+                            {svg_markup}
+                        </div>
+                    </body>
+                    </html>
+                    """,
+                    height=450,
+                    scrolling=False
                 )
 
                 extension = "svg"
+
             else:
                 st.image(
                     st.session_state["avatar_bytes"],
                     use_container_width=True
                 )
 
-                if "png" in st.session_state["avatar_mime"]:
+                mime = st.session_state["avatar_mime"].lower()
+
+                if "png" in mime:
                     extension = "png"
-                elif "jpeg" in st.session_state["avatar_mime"]:
+                elif "jpeg" in mime or "jpg" in mime:
                     extension = "jpg"
+                elif "webp" in mime:
+                    extension = "webp"
                 else:
                     extension = "img"
 
-            st.success("Avatar created successfully")
+            st.success("Avatar created successfully!")
+
             st.caption(st.session_state["avatar_message"])
 
             st.download_button(
@@ -693,46 +732,86 @@ with right:
             )
 
         else:
-            st.markdown("""
-            <div style="
-                min-height:360px;
-                border-radius:18px;
-                background:linear-gradient(145deg,#E0E7FF,#FFFFFF);
-                border:1px solid #D9E0EC;
-                display:flex;
-                align-items:center;
-                justify-content:center;
-                text-align:center;
-                padding:2rem;
-            ">
-                <div>
-                    <div style="font-size:4rem;color:#4F46E5">✧</div>
-                    <div style="
-                        font-size:1.4rem;
-                        font-weight:700;
-                        color:#172033;
-                    ">Your avatar awaits</div>
-                    <p style="color:#475569">
-                        Enter a description and generate your first avatar.
-                    </p>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+            # Initial preview before the first generation.
+            components.html(
+                """
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta name="viewport"
+                          content="width=device-width, initial-scale=1">
+                    <style>
+                        * {
+                            box-sizing: border-box;
+                        }
+                        html, body {
+                            margin: 0;
+                            padding: 0;
+                            background: #FFFFFF;
+                            font-family: Arial, sans-serif;
+                        }
+                        .placeholder {
+                            min-height: 350px;
+                            border-radius: 18px;
+                            background: linear-gradient(
+                                145deg, #E0E7FF, #FFFFFF
+                            );
+                            border: 1px solid #D9E0EC;
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            justify-content: center;
+                            text-align: center;
+                            padding: 24px;
+                        }
+                        .symbol {
+                            font-size: 64px;
+                            color: #4F46E5;
+                        }
+                        .heading {
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: #172033;
+                            margin: 10px 0;
+                        }
+                        .description {
+                            color: #475569;
+                            font-size: 14px;
+                            line-height: 1.6;
+                        }
+                    </style>
+                </head>
+                <body>
+                    <div class="placeholder">
+                        <div class="symbol">✧</div>
+                        <div class="heading">Your avatar awaits</div>
+                        <div class="description">
+                            Enter a description and click Generate
+                            to create your first avatar.
+                        </div>
+                    </div>
+                </body>
+                </html>
+                """,
+                height=370,
+                scrolling=False
+            )
 
-            st.info("Ready to create")
+            st.info("Ready to create your avatar.")
 
         st.markdown("---")
 
         st.write(
-            "✦ Personalized  ·  ◉ Instant preview  ·  ⇩ Ready to use"
+            "✦ Personalized  ·  ◉ Instant preview  ·  ⇩ Download"
         )
 
         if (
             st.session_state["avatar_kind"] == "svg"
-            and st.session_state["avatar_bytes"]
+            and st.session_state["avatar_bytes"] is not None
         ):
             st.caption(
-                "Built-in SVG demo mode. This is not a trained AI model."
+                "Built-in SVG demo mode. This is a generated "
+                "illustration, not a trained AI model."
             )
 
 
@@ -758,7 +837,8 @@ with st.container(border=True):
 
     if st.button("Send feedback ↗"):
         st.success(
-            "Thank you! This demo does not store feedback in a database."
+            "Thank you! This demo does not store feedback "
+            "in a database."
         )
 
 
