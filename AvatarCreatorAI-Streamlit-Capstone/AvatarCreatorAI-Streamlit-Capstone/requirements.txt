@@ -1,5 +1,4 @@
-streamlit>=1.40,<2.0
-requests>=2.32,<3.0
-python-dotenv>=1.0,<2.0
-Flask>=3.1,<4.0
-gunicorn>=23.0,<24.0
+streamlit
+Pillow
+huggingface_hub>=0.30.0
+requests
