@@ -1,860 +1,907 @@
 
 import os
 import html
+import base64
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Avatar Creator AI",
     page_icon="✦",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded"
 )
 
 # --------------------------------------------------
 # HUGGING FACE CONFIGURATION
 # --------------------------------------------------
 
+DEFAULT_MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
+
 try:
     HF_TOKEN = str(st.secrets.get("HF_TOKEN", "")).strip()
     HF_MODEL = str(
-        st.secrets.get(
-            "HF_MODEL",
-            "stabilityai/stable-diffusion-xl-base-1.0"
-        )
+        st.secrets.get("HF_MODEL", DEFAULT_MODEL)
     ).strip()
 except Exception:
     HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
-    HF_MODEL = os.getenv(
-        "HF_MODEL",
-        "stabilityai/stable-diffusion-xl-base-1.0"
-    ).strip()
-
+    HF_MODEL = os.getenv("HF_MODEL", DEFAULT_MODEL).strip()
 
 # --------------------------------------------------
-# AVATAR PRESETS
-# --------------------------------------------------
-
-PRESETS = {
-    "Friendly": {
-        "prompt": (
-            "A friendly cartoon avatar with warm colors "
-            "and a welcoming smile"
-        ),
-        "style": "3D cartoon",
-        "mood": "Friendly"
-    },
-    "Creative": {
-        "prompt": (
-            "A creative colorful avatar with bold colors "
-            "and an artistic background"
-        ),
-        "style": "Minimal vector",
-        "mood": "Playful"
-    },
-    "Professional": {
-        "prompt": (
-            "A polished professional profile avatar wearing "
-            "smart casual clothes, soft studio lighting, "
-            "and a clean background"
-        ),
-        "style": "Professional portrait",
-        "mood": "Confident"
-    },
-    "Dreamy": {
-        "prompt": (
-            "A dreamy pastel avatar with soft colors, "
-            "a gentle expression, subtle sparkles, "
-            "and a peaceful background"
-        ),
-        "style": "Watercolor illustration",
-        "mood": "Dreamy"
-    }
-}
-
-STYLE_HINTS = {
-    "3D cartoon": "3D cartoon render, smooth shading",
-    "Anime": "anime illustration",
-    "Minimal vector": "minimal vector illustration, clean shapes",
-    "Pixel art": "pixel art portrait",
-    "Watercolor illustration": (
-        "watercolor illustration, soft paper texture"
-    ),
-    "Professional portrait": (
-        "professional friendly profile portrait"
-    )
-}
-
-MOODS = [
-    "Friendly",
-    "Confident",
-    "Playful",
-    "Dreamy",
-    "Futuristic"
-]
-
-
-# --------------------------------------------------
-# SVG AVATAR GENERATOR
-# --------------------------------------------------
-
-def svg_avatar(prompt, style, mood):
-    palettes = [
-        ("#4F46E5", "#F1C6A8", "#2B1B14", "#4F46E5"),
-        ("#FF7A59", "#C6865A", "#5B2C83", "#2A9D8F"),
-        ("#2A9D8F", "#8D5524", "#242424", "#E76F51"),
-        ("#B565A7", "#E0AC69", "#5A3825", "#457B9D"),
-        ("#457B9D", "#F0C5A1", "#3A2634", "#FF7A59")
-    ]
-
-    bg, skin, hair, shirt = palettes[
-        sum(ord(c) for c in prompt + style + mood)
-        % len(palettes)
-    ]
-
-    safe_style = html.escape(style.upper())
-
-    return f"""<svg xmlns="http://www.w3.org/2000/svg"
-    width="100%" height="auto"
-    viewBox="0 0 512 512"
-    role="img" aria-label="Avatar preview"
-    style="display:block;max-width:640px;margin:auto;">
-
-    <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="{bg}"/>
-            <stop offset="100%" stop-color="#F8F7FF"/>
-        </linearGradient>
-
-        <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="{shirt}"/>
-            <stop offset="100%" stop-color="#29234F"/>
-        </linearGradient>
-    </defs>
-
-    <rect width="512" height="512" rx="48" fill="url(#bg)"/>
-
-    <circle cx="256" cy="220" r="174"
-        fill="#FFFFFF" opacity=".22"/>
-
-    <circle cx="80" cy="110" r="12"
-        fill="#FFFFFF" opacity=".8"/>
-
-    <circle cx="423" cy="145" r="8"
-        fill="#FFFFFF" opacity=".8"/>
-
-    <path d="M74 512 Q92 350 256 350 Q420 350 438 512Z"
-        fill="url(#shirt)"/>
-
-    <path d="M218 334 L218 391 Q256 419 294 391 L294 334Z"
-        fill="{skin}"/>
-
-    <ellipse cx="256" cy="222" rx="112" ry="133"
-        fill="{skin}"/>
-
-    <path d="M145 220 Q117 76 253 70 Q391 68 369 224
-        L348 176 Q290 166 249 132 Q216 174 157 181Z"
-        fill="{hair}"/>
-
-    <path d="M156 223 Q137 194 157 174"
-        fill="none" stroke="{hair}" stroke-width="19"
-        stroke-linecap="round"/>
-
-    <path d="M356 223 Q376 192 354 171"
-        fill="none" stroke="{hair}" stroke-width="18"
-        stroke-linecap="round"/>
-
-    <ellipse cx="215" cy="230" rx="10" ry="13"
-        fill="#292331"/>
-
-    <ellipse cx="297" cy="230" rx="10" ry="13"
-        fill="#292331"/>
-
-    <path d="M226 282 Q256 307 286 282"
-        fill="none" stroke="#8E4B48" stroke-width="8"
-        stroke-linecap="round"/>
-
-    <path d="M181 207 Q210 193 232 207
-        M280 207 Q304 193 331 207"
-        fill="none" stroke="{hair}" stroke-width="9"
-        stroke-linecap="round"/>
-
-    <rect x="115" y="420" width="282" height="42"
-        rx="21" fill="#FFFFFF" opacity=".18"/>
-
-    <text x="256" y="447"
-        font-family="Arial,sans-serif"
-        font-size="15"
-        text-anchor="middle"
-        fill="#FFFFFF"
-        font-weight="700">{safe_style}</text>
-
-    </svg>"""
-
-
-# --------------------------------------------------
-# HUGGING FACE AI IMAGE GENERATION
-# --------------------------------------------------
-
-def request_ai_image(prompt, style, mood):
-    if not HF_TOKEN:
-        return None, (
-            "Hugging Face token is not configured. "
-            "The built-in SVG avatar is being displayed."
-        )
-
-    url = (
-        "https://api-inference.huggingface.co/models/"
-        f"{HF_MODEL}"
-    )
-
-    description = (
-        "Avatar portrait, "
-        f"{STYLE_HINTS.get(style, style)} style, "
-        f"{mood} mood, centered head and shoulders, "
-        "clean background, high quality. "
-        f"Description: {prompt}"
-    )
-
-    try:
-        response = requests.post(
-            url,
-            headers={
-                "Authorization": f"Bearer {HF_TOKEN}",
-                "Accept": "image/png"
-            },
-            json={"inputs": description},
-            timeout=90
-        )
-
-        content_type = response.headers.get(
-            "content-type", ""
-        )
-
-        if response.ok and content_type.startswith("image/"):
-            return (
-                response.content,
-                content_type
-            ), "Image returned by the configured Hugging Face model."
-
-        message = (
-            "The AI provider did not return an image. "
-            "Check the API token, model access, and provider availability."
-        )
-
-        try:
-            data = response.json()
-
-            if isinstance(data, dict) and data.get("error"):
-                message = str(data["error"])[:300]
-
-        except ValueError:
-            pass
-
-        return None, message
-
-    except requests.RequestException:
-        return None, (
-            "Could not connect to the AI provider. "
-            "Check your internet connection and try again."
-        )
-
-
-# --------------------------------------------------
-# INITIALIZE SESSION STATE BEFORE WIDGETS
-# --------------------------------------------------
-
-if "prompt" not in st.session_state:
-    st.session_state["prompt"] = PRESETS["Friendly"]["prompt"]
-
-if "style" not in st.session_state:
-    st.session_state["style"] = PRESETS["Friendly"]["style"]
-
-if "mood" not in st.session_state:
-    st.session_state["mood"] = PRESETS["Friendly"]["mood"]
-
-if "avatar_bytes" not in st.session_state:
-    st.session_state["avatar_bytes"] = None
-
-if "avatar_kind" not in st.session_state:
-    st.session_state["avatar_kind"] = "svg"
-
-if "avatar_message" not in st.session_state:
-    st.session_state["avatar_message"] = ""
-
-if "avatar_mime" not in st.session_state:
-    st.session_state["avatar_mime"] = "image/svg+xml"
-
-
-# --------------------------------------------------
-# PRESET CALLBACK
-# This runs before widgets are recreated.
-# --------------------------------------------------
-
-def apply_preset(name):
-    preset = PRESETS[name]
-
-    st.session_state["prompt"] = preset["prompt"]
-    st.session_state["style"] = preset["style"]
-    st.session_state["mood"] = preset["mood"]
-
-
-# --------------------------------------------------
-# LIGHT THEME
+# PAGE THEME
 # --------------------------------------------------
 
 st.markdown("""
 <style>
-@import url(
-'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap'
-);
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-:root {
-    --background: #F5F7FC;
-    --surface: #FFFFFF;
-    --text: #172033;
-    --muted: #475569;
-    --border: #D9E0EC;
-    --primary: #4F46E5;
-    --primary-hover: #3730A3;
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
 }
 
 .stApp {
-    background: var(--background);
-    color: var(--text);
-    font-family: 'DM Sans', sans-serif;
+    background: linear-gradient(135deg, #f8f9ff, #eef2ff);
+    color: #20243a;
 }
 
 .block-container {
-    max-width: 1350px;
-    padding: 2rem 2rem 3rem;
-}
-
-html, body, [class*="css"] {
-    font-family: 'DM Sans', sans-serif;
-}
-
-h1, h2, h3, h4, h5, h6 {
-    color: var(--text) !important;
-    font-weight: 700 !important;
-}
-
-p, label, .stCaption {
-    color: var(--muted);
-}
-
-.brand {
-    font-size: 1.8rem;
-    font-weight: 700;
-    color: var(--text);
-    padding-bottom: 1.2rem;
-}
-
-.brand span, .hero span {
-    color: var(--primary);
-}
-
-.kicker {
-    color: #4338CA;
-    font-size: .85rem;
-    font-weight: 700;
-    letter-spacing: .12em;
-    margin-top: 1rem;
+    max-width: 1250px;
+    padding-top: 1.8rem;
+    padding-bottom: 3rem;
 }
 
 .hero {
-    font-size: clamp(2.5rem, 5vw, 4rem);
-    line-height: 1.15;
-    font-weight: 700;
-    color: var(--text);
-    margin: .7rem 0 1rem;
-    overflow-wrap: anywhere;
+    padding: 30px;
+    border-radius: 24px;
+    background: linear-gradient(120deg, #6d5dfc, #b15cff, #f19acb);
+    color: white;
+    margin-bottom: 24px;
+    box-shadow: 0 12px 35px rgba(95, 75, 220, 0.18);
 }
 
-.copy {
-    color: var(--muted);
-    font-size: 1.1rem;
-    line-height: 1.7;
-    max-width: 700px;
-    margin-bottom: 1.8rem;
+.hero h1 {
+    font-size: clamp(30px, 5vw, 48px);
+    font-weight: 800;
+    margin-bottom: 8px;
 }
 
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    padding: 1.4rem;
-    box-shadow: 0 5px 20px rgba(15, 23, 42, .06);
+.hero p {
+    font-size: 16px;
+    margin-bottom: 0;
+    opacity: 0.96;
 }
 
-[data-testid="stTextArea"] label,
-[data-testid="stTextInput"] label,
-[data-testid="stSelectbox"] label,
-[data-testid="stRadio"] label {
-    color: var(--text) !important;
-    font-weight: 700 !important;
-    font-size: 1rem !important;
+.panel {
+    padding: 22px;
+    background: white;
+    border: 1px solid #e6e8f5;
+    border-radius: 20px;
+    box-shadow: 0 8px 25px rgba(45, 48, 90, 0.06);
 }
 
-[data-testid="stTextArea"] textarea,
-[data-testid="stTextInput"] input {
-    background: #FFFFFF !important;
-    color: var(--text) !important;
-    border: 1px solid #B8C4D6 !important;
-    border-radius: 10px !important;
-}
-
-[data-testid="stSelectbox"] > div > div {
-    background: #FFFFFF !important;
-    color: var(--text) !important;
-    border-color: #B8C4D6 !important;
-}
-
-[data-testid="stSelectbox"] * {
-    color: var(--text);
-}
-
-.stButton > button,
-.stDownloadButton > button {
-    min-height: 3rem;
-    border-radius: 10px;
-    font-weight: 700;
-    border: 1px solid #C7D2E3;
-    transition: all .2s ease;
-}
-
-.stButton > button[kind="primary"] {
-    background: var(--primary);
-    color: #FFFFFF;
-    border: 1px solid var(--primary);
-}
-
-.stButton > button[kind="primary"]:hover {
-    background: var(--primary-hover);
-    color: #FFFFFF;
-    border-color: var(--primary-hover);
-}
-
-.stButton > button:not([kind="primary"]),
-.stDownloadButton > button {
-    background: #FFFFFF;
-    color: var(--text);
-}
-
-.stButton > button:not([kind="primary"]):hover,
-.stDownloadButton > button:hover {
-    background: #EEF2FF;
-    color: #312E81;
-    border-color: var(--primary);
-}
-
-[data-testid="stCaptionContainer"] {
-    color: #475569 !important;
-}
-
-[data-testid="stAlert"] {
+.stButton > button {
     border-radius: 12px;
+    min-height: 43px;
+    font-weight: 600;
 }
 
-hr {
-    border-color: var(--border);
+.stDownloadButton > button {
+    border-radius: 12px;
+    width: 100%;
+    min-height: 43px;
+    font-weight: 600;
 }
 
-[data-testid="stImage"] img {
-    border-radius: 14px;
+div[data-testid="stSidebar"] {
+    background: #ffffff;
 }
 
-[data-testid="stRadio"] {
-    color: var(--text);
+.small-note {
+    color: #6b7280;
+    font-size: 13px;
 }
 
-.stButton > button:focus-visible,
-.stDownloadButton > button:focus-visible {
-    outline: 3px solid #818CF8;
-    outline-offset: 3px;
-}
-
-@media (max-width: 700px) {
-    .block-container {
-        padding: 1rem;
-    }
-
-    .hero {
-        font-size: 2.5rem;
-    }
-
-    .brand {
-        font-size: 1.5rem;
-    }
-
-    div[data-testid="stVerticalBlockBorderWrapper"] {
-        padding: 1rem;
-        border-radius: 14px;
-    }
-}
 </style>
 """, unsafe_allow_html=True)
 
+# --------------------------------------------------
+# OPTIONS
+# --------------------------------------------------
+
+SKIN_TONES = {
+    "Porcelain": "#ffe0cc",
+    "Fair": "#f4c7a5",
+    "Light": "#e8b28b",
+    "Medium": "#c9875b",
+    "Tan": "#a96842",
+    "Brown": "#805033",
+    "Deep brown": "#563522",
+    "Ebony": "#38251f",
+}
+
+HAIR_COLORS = {
+    "Black": "#211b26",
+    "Dark brown": "#4a2d25",
+    "Brown": "#70452f",
+    "Chestnut": "#9a5336",
+    "Blonde": "#e7c56c",
+    "Platinum": "#eee8d6",
+    "Red": "#b84436",
+    "Pink": "#ed75b5",
+    "Purple": "#8855d7",
+    "Blue": "#437bd5",
+    "Green": "#3e9b78",
+    "White": "#eeeeee",
+}
+
+EYE_COLORS = {
+    "Brown": "#68412c",
+    "Dark brown": "#35251f",
+    "Blue": "#4c91d8",
+    "Green": "#4d9a68",
+    "Hazel": "#a47a3f",
+    "Grey": "#8b98a8",
+    "Purple": "#8d63c7",
+}
+
+BACKGROUND_COLORS = {
+    "Lavender": "#e9e3ff",
+    "Sky blue": "#dff1ff",
+    "Peach": "#ffe5d8",
+    "Mint": "#dff8ec",
+    "Pink": "#ffe2f0",
+    "Cream": "#fff4d9",
+    "Night": "#24243e",
+    "White": "#ffffff",
+}
+
+OUTFIT_COLORS = {
+    "Royal purple": "#6c50d9",
+    "Ocean blue": "#2878bc",
+    "Rose pink": "#d95d9d",
+    "Emerald": "#26876b",
+    "Sunset orange": "#e47a40",
+    "Black": "#292938",
+    "White": "#f5f5fa",
+    "Red": "#d94855",
+}
 
 # --------------------------------------------------
-# PAGE HEADER
+# AVATAR SVG GENERATOR
 # --------------------------------------------------
 
-st.markdown(
-    '<div class="brand">✦ Avatar<span>AI</span></div>',
-    unsafe_allow_html=True
+def create_avatar(settings):
+    skin = SKIN_TONES[settings["skin"]]
+    hair = HAIR_COLORS[settings["hair_color"]]
+    eyes = EYE_COLORS[settings["eye_color"]]
+    bg = BACKGROUND_COLORS[settings["background"]]
+    outfit = OUTFIT_COLORS[settings["outfit"]]
+
+    face_shape = settings["face_shape"]
+    eye_shape = settings["eye_shape"]
+    nose_style = settings["nose_style"]
+    mouth_style = settings["mouth_style"]
+    hair_style = settings["hair_style"]
+    eyebrows = settings["eyebrows"]
+    facial_hair = settings["facial_hair"]
+    accessory = settings["accessory"]
+
+    # Face outlines
+    face_paths = {
+        "Oval": "M100 48 C65 48 43 78 45 119 C47 163 69 190 100 190 C131 190 153 163 155 119 C157 78 135 48 100 48 Z",
+        "Round": "M100 49 C62 49 42 78 43 117 C44 159 66 188 100 190 C134 188 156 159 157 117 C158 78 138 49 100 49 Z",
+        "Square": "M57 57 Q100 38 143 57 L151 132 Q145 181 100 190 Q55 181 49 132 Z",
+        "Heart": "M100 189 C83 174 46 145 45 105 C44 66 74 43 100 67 C126 43 156 66 155 105 C154 145 117 174 100 189 Z",
+        "Long": "M100 39 C67 39 48 72 50 121 C52 166 70 193 100 198 C130 193 148 166 150 121 C152 72 133 39 100 39 Z",
+    }
+    face = face_paths[face_shape]
+
+    # Hair at the back of the head
+    hair_back = f'<path d="M43 111 C30 42 60 20 100 25 C144 20 170 56 157 112 L151 150 L49 150 Z" fill="{hair}"/>'
+
+    # Hair at the front of the head
+    hair_front_options = {
+        "Short": f'<path d="M45 91 Q42 38 100 35 Q157 35 155 91 L143 77 Q128 60 107 62 Q75 57 55 84 Z" fill="{hair}"/>',
+        "Long": f'<path d="M44 91 Q40 35 100 34 Q160 35 156 91 L165 174 L143 177 L144 91 Q130 63 104 63 Q74 59 56 87 L56 176 L35 174 Z" fill="{hair}"/>',
+        "Curly": f'''
+            <g fill="{hair}">
+                <circle cx="55" cy="65" r="21"/>
+                <circle cx="76" cy="45" r="22"/>
+                <circle cx="101" cy="39" r="23"/>
+                <circle cx="126" cy="45" r="22"/>
+                <circle cx="146" cy="66" r="21"/>
+                <path d="M43 76 Q100 39 157 76 L151 96 Q100 65 49 96 Z"/>
+            </g>
+        ''',
+        "Wavy": f'<path d="M43 92 Q29 55 58 42 Q78 27 94 43 Q117 24 135 44 Q165 54 155 94 Q140 73 128 73 Q110 85 96 72 Q75 85 58 77 Z" fill="{hair}"/>',
+        "Ponytail": f'''
+            <path d="M47 91 Q38 35 100 35 Q160 35 153 91 L143 78 Q120 56 101 63 Q72 58 55 83 Z" fill="{hair}"/>
+            <path d="M145 66 Q178 80 164 126 Q157 141 148 129 L151 83 Z" fill="{hair}"/>
+        ''',
+        "Bald": "",
+        "Bob cut": f'<path d="M43 95 Q34 31 100 33 Q166 31 157 95 L157 148 L140 162 L142 91 Q126 66 101 64 Q74 64 57 91 L60 162 L43 148 Z" fill="{hair}"/>',
+        "Bun": f'''
+            <circle cx="101" cy="29" r="23" fill="{hair}"/>
+            <path d="M44 91 Q41 37 100 37 Q159 37 156 91 L143 78 Q124 60 101 64 Q75 59 56 84 Z" fill="{hair}"/>
+        ''',
+    }
+
+    hair_front = hair_front_options[hair_style]
+
+    # Eyes
+    if eye_shape == "Round":
+        left_eye = '<ellipse cx="76" cy="112" rx="10" ry="11" fill="white"/><circle cx="76" cy="112" r="6" fill="EYE"/><circle cx="78" cy="109" r="2" fill="white"/>'
+        right_eye = '<ellipse cx="124" cy="112" rx="10" ry="11" fill="white"/><circle cx="124" cy="112" r="6" fill="EYE"/><circle cx="126" cy="109" r="2" fill="white"/>'
+    elif eye_shape == "Almond":
+        left_eye = '<path d="M61 112 Q76 96 91 112 Q76 128 61 112 Z" fill="white"/><circle cx="76" cy="112" r="6" fill="EYE"/><circle cx="78" cy="109" r="2" fill="white"/>'
+        right_eye = '<path d="M109 112 Q124 96 139 112 Q124 128 109 112 Z" fill="white"/><circle cx="124" cy="112" r="6" fill="EYE"/><circle cx="126" cy="109" r="2" fill="white"/>'
+    elif eye_shape == "Sleepy":
+        left_eye = '<path d="M62 112 Q76 102 90 112" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>'
+        right_eye = '<path d="M110 112 Q124 102 138 112" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>'
+    else:
+        left_eye = '<path d="M62 112 Q76 100 90 112" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="76" cy="111" r="5" fill="EYE"/>'
+        right_eye = '<path d="M110 112 Q124 100 138 112" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="124" cy="111" r="5" fill="EYE"/>'
+
+    left_eye = left_eye.replace("EYE", eyes)
+    right_eye = right_eye.replace("EYE", eyes)
+
+    # Eyebrows
+    brow_paths = {
+        "Natural": (
+            '<path d="M62 98 Q76 90 90 98" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>',
+            '<path d="M110 98 Q124 90 138 98" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>'
+        ),
+        "Thick": (
+            '<path d="M60 98 Q76 87 92 98 L90 102 Q76 94 62 102 Z" fill="#49332e"/>',
+            '<path d="M108 98 Q124 87 140 98 L138 102 Q124 94 110 102 Z" fill="#49332e"/>'
+        ),
+        "Arched": (
+            '<path d="M61 100 Q75 83 91 99" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>',
+            '<path d="M109 99 Q125 83 139 100" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>'
+        ),
+        "Straight": (
+            '<path d="M62 97 L90 97" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>',
+            '<path d="M110 97 L138 97" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>'
+        ),
+    }
+    left_brow, right_brow = brow_paths[eyebrows]
+
+    # Nose
+    nose_paths = {
+        "Small": '<path d="M100 116 L95 137 Q100 141 105 137" stroke="#9c624a" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+        "Button": '<path d="M100 118 L96 135 Q100 139 104 135 Q103 132 100 134" stroke="#9c624a" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+        "Defined": '<path d="M100 114 L91 138 Q100 145 109 138" stroke="#9c624a" stroke-width="3" fill="none" stroke-linecap="round"/>',
+        "Upturned": '<path d="M100 118 L95 136 Q100 133 105 136" stroke="#9c624a" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+    }
+    nose = nose_paths[nose_style]
+
+    # Mouth expressions
+    mouth_paths = {
+        "Smile": '<path d="M81 151 Q100 169 119 151" stroke="#9a4f51" stroke-width="4" fill="none" stroke-linecap="round"/>',
+        "Big smile": '<path d="M77 149 Q100 177 123 149 Q100 185 77 149 Z" fill="#9a4f51"/><path d="M83 154 Q100 162 117 154" stroke="white" stroke-width="4" fill="none"/>',
+        "Neutral": '<path d="M84 156 L116 156" stroke="#9a4f51" stroke-width="4" fill="none" stroke-linecap="round"/>',
+        "Surprised": '<ellipse cx="100" cy="157" rx="7" ry="9" fill="#9a4f51"/>',
+        "Laughing": '<path d="M78 148 Q100 178 122 148 Q100 193 78 148 Z" fill="#873c48"/><path d="M84 153 Q100 160 116 153" stroke="white" stroke-width="5" fill="none"/>',
+    }
+    mouth = mouth_paths[mouth_style]
+
+    # Facial hair
+    facial_hair_svg = ""
+    if facial_hair == "Mustache":
+        facial_hair_svg = '<path d="M79 143 Q88 137 99 144 Q110 137 121 143 Q113 155 100 148 Q87 155 79 143 Z" fill="#49332e"/>'
+    elif facial_hair == "Beard":
+        facial_hair_svg = '<path d="M55 130 Q60 169 100 185 Q140 169 145 130 L136 159 Q122 178 100 181 Q78 178 64 159 Z" fill="#49332e"/>'
+    elif facial_hair == "Goatee":
+        facial_hair_svg = '<path d="M88 161 Q100 170 112 161 L109 177 Q100 186 91 177 Z" fill="#49332e"/>'
+    elif facial_hair == "Short beard":
+        facial_hair_svg = '<path d="M57 137 Q64 174 100 183 Q136 174 143 137 L135 160 Q120 176 100 178 Q80 176 65 160 Z" fill="#49332e"/>'
+
+    # Accessories
+    accessory_svg = ""
+    if accessory == "Glasses":
+        accessory_svg = '''
+            <g fill="none" stroke="#343247" stroke-width="4">
+                <rect x="58" y="101" width="35" height="27" rx="9"/>
+                <rect x="107" y="101" width="35" height="27" rx="9"/>
+                <path d="M93 112 L107 112"/>
+            </g>
+        '''
+    elif accessory == "Sunglasses":
+        accessory_svg = '''
+            <g fill="#28263b" stroke="#28263b" stroke-width="3">
+                <rect x="58" y="101" width="35" height="26" rx="8"/>
+                <rect x="107" y="101" width="35" height="26" rx="8"/>
+                <path d="M93 112 L107 112"/>
+            </g>
+        '''
+    elif accessory == "Earrings":
+        accessory_svg = '''
+            <g fill="#e6b84e" stroke="#e6b84e" stroke-width="3">
+                <circle cx="46" cy="135" r="4"/>
+                <circle cx="154" cy="135" r="4"/>
+            </g>
+        '''
+    elif accessory == "Headphones":
+        accessory_svg = '''
+            <path d="M42 104 A58 58 0 0 1 158 104" fill="none" stroke="#48445d" stroke-width="9"/>
+            <rect x="36" y="99" width="15" height="31" rx="6" fill="#48445d"/>
+            <rect x="149" y="99" width="15" height="31" rx="6" fill="#48445d"/>
+        '''
+
+    # Optional freckles and blush
+    freckles_svg = ""
+    if settings["freckles"]:
+        freckles_svg = """
+        <g fill="#a76d51">
+            <circle cx="66" cy="133" r="1.8"/>
+            <circle cx="72" cy="137" r="1.8"/>
+            <circle cx="78" cy="132" r="1.8"/>
+            <circle cx="122" cy="132" r="1.8"/>
+            <circle cx="128" cy="137" r="1.8"/>
+            <circle cx="134" cy="133" r="1.8"/>
+        </g>
+        """
+
+    blush_svg = ""
+    if settings["blush"]:
+        blush_svg = """
+        <g fill="#f28a99" opacity="0.35">
+            <ellipse cx="67" cy="140" rx="12" ry="6"/>
+            <ellipse cx="133" cy="140" rx="12" ry="6"/>
+        </g>
+        """
+
+    # Outfit
+    outfit_svg = f"""
+        <path d="M58 185 Q100 167 142 185 L170 225 L30 225 Z" fill="{outfit}"/>
+        <path d="M84 180 L100 202 L116 180" fill="#ffffff" opacity="0.9"/>
+    """
+
+    # Optional facial hair overlays the chin area.
+    svg = f"""
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="400" height="440" viewBox="0 0 200 220">
+        <defs>
+            <clipPath id="canvasClip">
+                <rect width="200" height="220" rx="20"/>
+            </clipPath>
+        </defs>
+
+        <g clip-path="url(#canvasClip)">
+            <rect width="200" height="220" fill="{bg}"/>
+
+            <circle cx="25" cy="30" r="14" fill="#ffffff" opacity=".3"/>
+            <circle cx="174" cy="48" r="20" fill="#ffffff" opacity=".25"/>
+            <circle cx="166" cy="187" r="10" fill="#ffffff" opacity=".35"/>
+
+            {outfit_svg}
+
+            <!-- Hair behind the head -->
+            {hair_back}
+
+            <!-- Ears -->
+            <ellipse cx="47" cy="122" rx="10" ry="15" fill="{skin}"/>
+            <ellipse cx="153" cy="122" rx="10" ry="15" fill="{skin}"/>
+
+            <!-- Face -->
+            <path d="{face}" fill="{skin}"/>
+
+            <!-- Neck -->
+            <path d="M86 173 L86 190 L114 190 L114 173" fill="{skin}"/>
+
+            <!-- Eyebrows -->
+            {left_brow}
+            {right_brow}
+
+            <!-- Eyes -->
+            {left_eye}
+            {right_eye}
+
+            <!-- Nose -->
+            {nose}
+
+            <!-- Cheeks -->
+            {blush_svg}
+            {freckles_svg}
+
+            <!-- Mouth -->
+            {mouth}
+
+            <!-- Facial hair -->
+            {facial_hair_svg}
+
+            <!-- Front hair -->
+            {hair_front}
+
+            <!-- Accessories -->
+            {accessory_svg}
+        </g>
+    </svg>
+    """
+
+    return svg
+
+
+# --------------------------------------------------
+# SESSION STATE
+# --------------------------------------------------
+
+if "generated_ai_image" not in st.session_state:
+    st.session_state.generated_ai_image = None
+
+if "last_prompt" not in st.session_state:
+    st.session_state.last_prompt = ""
+
+
+# --------------------------------------------------
+# HEADER
+# --------------------------------------------------
+
+st.markdown("""
+<div class="hero">
+    <h1>✦ Avatar Creator AI</h1>
+    <p>Create your own digital identity. Customize your face, hair,
+    eyes, expression, accessories, and style.</p>
+</div>
+""", unsafe_allow_html=True)
+
+# --------------------------------------------------
+# SIDEBAR CONFIGURATION
+# --------------------------------------------------
+
+st.sidebar.title("🎨 Avatar Studio")
+st.sidebar.caption("Customize every detail of your avatar.")
+
+st.sidebar.subheader("Quick presets")
+
+preset = st.sidebar.selectbox(
+    "Choose a starting style",
+    [
+        "Custom",
+        "Professional",
+        "Cute",
+        "Creative",
+        "Dreamy",
+        "Gamer"
+    ]
 )
 
-st.markdown(
-    '<div class="kicker">✦ YOUR DIGITAL IDENTITY, REIMAGINED</div>',
-    unsafe_allow_html=True
+PRESETS = {
+    "Professional": {
+        "face_shape": "Oval",
+        "skin": "Medium",
+        "hair_style": "Short",
+        "hair_color": "Black",
+        "eye_shape": "Almond",
+        "eye_color": "Brown",
+        "eyebrows": "Natural",
+        "nose_style": "Small",
+        "mouth_style": "Smile",
+        "facial_hair": "None",
+        "accessory": "Glasses",
+        "background": "Sky blue",
+        "outfit": "Royal purple",
+        "freckles": False,
+        "blush": False,
+    },
+    "Cute": {
+        "face_shape": "Round",
+        "skin": "Fair",
+        "hair_style": "Bob cut",
+        "hair_color": "Brown",
+        "eye_shape": "Round",
+        "eye_color": "Brown",
+        "eyebrows": "Natural",
+        "nose_style": "Button",
+        "mouth_style": "Big smile",
+        "facial_hair": "None",
+        "accessory": "Earrings",
+        "background": "Pink",
+        "outfit": "Rose pink",
+        "freckles": True,
+        "blush": True,
+    },
+    "Creative": {
+        "face_shape": "Heart",
+        "skin": "Light",
+        "hair_style": "Curly",
+        "hair_color": "Purple",
+        "eye_shape": "Almond",
+        "eye_color": "Green",
+        "eyebrows": "Arched",
+        "nose_style": "Small",
+        "mouth_style": "Smile",
+        "facial_hair": "None",
+        "accessory": "Headphones",
+        "background": "Lavender",
+        "outfit": "Emerald",
+        "freckles": True,
+        "blush": True,
+    },
+    "Dreamy": {
+        "face_shape": "Oval",
+        "skin": "Porcelain",
+        "hair_style": "Long",
+        "hair_color": "Pink",
+        "eye_shape": "Round",
+        "eye_color": "Blue",
+        "eyebrows": "Arched",
+        "nose_style": "Upturned",
+        "mouth_style": "Smile",
+        "facial_hair": "None",
+        "accessory": "Earrings",
+        "background": "Peach",
+        "outfit": "Royal purple",
+        "freckles": False,
+        "blush": True,
+    },
+    "Gamer": {
+        "face_shape": "Square",
+        "skin": "Tan",
+        "hair_style": "Wavy",
+        "hair_color": "Black",
+        "eye_shape": "Almond",
+        "eye_color": "Blue",
+        "eyebrows": "Thick",
+        "nose_style": "Defined",
+        "mouth_style": "Neutral",
+        "facial_hair": "Short beard",
+        "accessory": "Headphones",
+        "background": "Night",
+        "outfit": "Ocean blue",
+        "freckles": False,
+        "blush": False,
+    },
+}
+
+# Select preset defaults only when a preset is selected.
+defaults = PRESETS.get(preset, PRESETS["Professional"])
+
+st.sidebar.divider()
+st.sidebar.subheader("1. Face")
+
+face_shape = st.sidebar.selectbox(
+    "Face shape",
+    ["Oval", "Round", "Square", "Heart", "Long"],
+    index=["Oval", "Round", "Square", "Heart", "Long"].index(
+        defaults["face_shape"]
+    )
 )
 
-st.markdown(
-    '<div class="hero">Create an avatar that<br>'
-    '<span>feels like you.</span></div>',
-    unsafe_allow_html=True
+skin = st.sidebar.selectbox(
+    "Skin tone",
+    list(SKIN_TONES.keys()),
+    index=list(SKIN_TONES.keys()).index(defaults["skin"])
 )
 
-st.markdown(
-    '<div class="copy">Describe your imagination. '
-    'Customize your style. Bring your digital identity '
-    'to life.</div>',
-    unsafe_allow_html=True
+st.sidebar.subheader("2. Hair")
+
+hair_style = st.sidebar.selectbox(
+    "Hairstyle",
+    ["Short", "Long", "Curly", "Wavy", "Ponytail", "Bald", "Bob cut", "Bun"],
+    index=[
+        "Short", "Long", "Curly", "Wavy", "Ponytail",
+        "Bald", "Bob cut", "Bun"
+    ].index(defaults["hair_style"])
 )
 
+hair_color = st.sidebar.selectbox(
+    "Hair color",
+    list(HAIR_COLORS.keys()),
+    index=list(HAIR_COLORS.keys()).index(defaults["hair_color"])
+)
+
+st.sidebar.subheader("3. Eyes and eyebrows")
+
+eye_shape = st.sidebar.selectbox(
+    "Eye shape",
+    ["Round", "Almond", "Sleepy", "Soft"],
+    index=["Round", "Almond", "Sleepy", "Soft"].index(
+        defaults["eye_shape"]
+    )
+)
+
+eye_color = st.sidebar.selectbox(
+    "Eye color",
+    list(EYE_COLORS.keys()),
+    index=list(EYE_COLORS.keys()).index(defaults["eye_color"])
+)
+
+eyebrows = st.sidebar.selectbox(
+    "Eyebrow style",
+    ["Natural", "Thick", "Arched", "Straight"],
+    index=["Natural", "Thick", "Arched", "Straight"].index(
+        defaults["eyebrows"]
+    )
+)
+
+st.sidebar.subheader("4. Nose and expression")
+
+nose_style = st.sidebar.selectbox(
+    "Nose style",
+    ["Small", "Button", "Defined", "Upturned"],
+    index=["Small", "Button", "Defined", "Upturned"].index(
+        defaults["nose_style"]
+    )
+)
+
+mouth_style = st.sidebar.selectbox(
+    "Expression",
+    ["Smile", "Big smile", "Neutral", "Surprised", "Laughing"],
+    index=[
+        "Smile", "Big smile", "Neutral", "Surprised", "Laughing"
+    ].index(defaults["mouth_style"])
+)
+
+st.sidebar.subheader("5. Extra features")
+
+facial_hair = st.sidebar.selectbox(
+    "Facial hair",
+    ["None", "Mustache", "Beard", "Goatee", "Short beard"],
+    index=[
+        "None", "Mustache", "Beard", "Goatee", "Short beard"
+    ].index(defaults["facial_hair"])
+)
+
+accessory = st.sidebar.selectbox(
+    "Accessories",
+    ["None", "Glasses", "Sunglasses", "Earrings", "Headphones"],
+    index=[
+        "None", "Glasses", "Sunglasses", "Earrings", "Headphones"
+    ].index(defaults["accessory"])
+)
+
+freckles = st.sidebar.checkbox(
+    "Add freckles",
+    value=defaults["freckles"]
+)
+
+blush = st.sidebar.checkbox(
+    "Add cheek blush",
+    value=defaults["blush"]
+)
+
+st.sidebar.subheader("6. Colors")
+
+background = st.sidebar.selectbox(
+    "Background color",
+    list(BACKGROUND_COLORS.keys()),
+    index=list(BACKGROUND_COLORS.keys()).index(defaults["background"])
+)
+
+outfit = st.sidebar.selectbox(
+    "Outfit color",
+    list(OUTFIT_COLORS.keys()),
+    index=list(OUTFIT_COLORS.keys()).index(defaults["outfit"])
+)
+
+# --------------------------------------------------
+# BUILD AVATAR
+# --------------------------------------------------
+
+settings = {
+    "face_shape": face_shape,
+    "skin": skin,
+    "hair_style": hair_style,
+    "hair_color": hair_color,
+    "eye_shape": eye_shape,
+    "eye_color": eye_color,
+    "eyebrows": eyebrows,
+    "nose_style": nose_style,
+    "mouth_style": mouth_style,
+    "facial_hair": facial_hair,
+    "accessory": accessory,
+    "freckles": freckles,
+    "blush": blush,
+    "background": background,
+    "outfit": outfit,
+}
+
+avatar_svg = create_avatar(settings)
 
 # --------------------------------------------------
 # MAIN LAYOUT
 # --------------------------------------------------
 
-left, right = st.columns(
-    [1.05, 0.95],
-    gap="large"
-)
+preview_col, details_col = st.columns([1.15, 1])
 
+with preview_col:
+    st.markdown("### Your avatar")
 
-# --------------------------------------------------
-# LEFT PANEL: CUSTOMIZATION
-# --------------------------------------------------
+    st.markdown('<div class="panel">', unsafe_allow_html=True)
 
-with left:
-    with st.container(border=True):
-        st.subheader("① Describe your avatar")
+    components.html(
+        avatar_svg,
+        height=450,
+        scrolling=False
+    )
 
-        prompt = st.text_area(
-            "What should your avatar look like?",
-            key="prompt",
-            max_chars=500,
-            height=125,
-            placeholder=(
-                "A friendly space explorer with curly hair, "
-                "round glasses, and a purple hoodie..."
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.download_button(
+        "⬇️ Download avatar as SVG",
+        data=avatar_svg.encode("utf-8"),
+        file_name="my_avatar.svg",
+        mime="image/svg+xml",
+        use_container_width=True
+    )
+
+    st.caption(
+        "SVG is a scalable image format. You can enlarge it without "
+        "losing sharpness."
+    )
+
+with details_col:
+    st.markdown("### Your design")
+
+    st.markdown('<div class="panel">', unsafe_allow_html=True)
+
+    st.write("Your avatar settings")
+
+    st.write(f"**Face:** {face_shape}")
+    st.write(f"**Skin tone:** {skin}")
+    st.write(f"**Hairstyle:** {hair_style}")
+    st.write(f"**Hair color:** {hair_color}")
+    st.write(f"**Eyes:** {eye_shape}, {eye_color}")
+    st.write(f"**Eyebrows:** {eyebrows}")
+    st.write(f"**Nose:** {nose_style}")
+    st.write(f"**Expression:** {mouth_style}")
+    st.write(f"**Facial hair:** {facial_hair}")
+    st.write(f"**Accessory:** {accessory}")
+    st.write(f"**Outfit:** {outfit}")
+    st.write(f"**Background:** {background}")
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown("### ✨ Generate an AI image")
+    st.caption(
+        "Optional: use Hugging Face to generate a more realistic "
+        "AI-created image based on your avatar description."
+    )
+
+    extra_prompt = st.text_area(
+        "Describe your preferred appearance",
+        placeholder=(
+            "Example: friendly digital portrait, soft studio lighting, "
+            "modern profile picture, clean background"
+        ),
+        height=90
+    )
+
+    generate_ai = st.button(
+        "✨ Generate with Hugging Face AI",
+        type="primary",
+        use_container_width=True
+    )
+
+    if generate_ai:
+        if not HF_TOKEN:
+            st.warning(
+                "Hugging Face token is missing. Add HF_TOKEN to "
+                "Streamlit Cloud Secrets to enable AI image generation. "
+                "Your customizable SVG avatar still works."
             )
-        )
-
-        st.caption(f"{len(prompt)} / 500 characters")
-
-        c1, c2 = st.columns(2)
-
-        with c1:
-            st.selectbox(
-                "Art style",
-                list(STYLE_HINTS.keys()),
-                key="style"
+        else:
+            prompt = (
+                f"Create a polished digital avatar portrait. "
+                f"Face shape: {face_shape}. "
+                f"Skin tone: {skin}. "
+                f"Hairstyle: {hair_style}. "
+                f"Hair color: {hair_color}. "
+                f"Eye shape: {eye_shape}. "
+                f"Eye color: {eye_color}. "
+                f"Eyebrows: {eyebrows}. "
+                f"Nose: {nose_style}. "
+                f"Expression: {mouth_style}. "
+                f"Facial hair: {facial_hair}. "
+                f"Accessory: {accessory}. "
+                f"Outfit color: {outfit}. "
+                f"Background color: {background}. "
+                f"Freckles: {freckles}. "
+                f"Blush: {blush}. "
+                f"{extra_prompt}. "
+                f"Centered portrait, attractive composition, high quality."
             )
 
-        with c2:
-            st.selectbox(
-                "Mood",
-                MOODS,
-                key="mood"
-            )
+            with st.spinner("Requesting an image from Hugging Face..."):
+                try:
+                    endpoint = (
+                        "https://router.huggingface.co/hf-inference/models/"
+                        + HF_MODEL
+                    )
 
-        st.markdown("#### Start with a vibe")
+                    response = requests.post(
+                        endpoint,
+                        headers={
+                            "Authorization": f"Bearer {HF_TOKEN}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "inputs": prompt,
+                            "parameters": {
+                                "num_inference_steps": 25,
+                                "guidance_scale": 7.0,
+                            },
+                        },
+                        timeout=180,
+                    )
 
-        preset_cols = st.columns(2)
+                    content_type = response.headers.get(
+                        "content-type", ""
+                    ).lower()
 
-        for i, name in enumerate(PRESETS):
-            with preset_cols[i % 2]:
-                st.button(
-                    f"✦ {name}",
-                    key=f"preset_{name}",
-                    use_container_width=True,
-                    on_click=apply_preset,
-                    args=(name,)
-                )
+                    if response.status_code == 200 and (
+                        content_type.startswith("image/")
+                        or response.content[:4] == b"\x89PNG"
+                        or response.content[:3] == b"\xff\xd8\xff"
+                    ):
+                        st.session_state.generated_ai_image = response.content
+                        st.session_state.last_prompt = prompt
+                        st.success("AI image generated successfully!")
 
-                st.caption(PRESETS[name]["mood"])
+                    elif response.status_code == 503:
+                        st.warning(
+                            "The model is loading or temporarily unavailable. "
+                            "Please wait a little and try again."
+                        )
 
-        clicked = st.button(
-            "✦ Generate my avatar ↗",
-            type="primary",
+                    else:
+                        try:
+                            error_info = response.json()
+                        except Exception:
+                            error_info = response.text[:1000]
+
+                        st.error(
+                            f"AI image request failed "
+                            f"(HTTP {response.status_code})."
+                        )
+                        st.code(str(error_info)[:1500])
+
+                except requests.exceptions.Timeout:
+                    st.error(
+                        "The image-generation request timed out. "
+                        "Try again later."
+                    )
+
+                except requests.exceptions.RequestException as exc:
+                    st.error(f"Network error: {exc}")
+
+                except Exception as exc:
+                    st.error(f"Unexpected error: {exc}")
+
+    if st.session_state.generated_ai_image:
+        st.markdown("### Your generated AI image")
+
+        st.image(
+            st.session_state.generated_ai_image,
             use_container_width=True
         )
 
-        st.caption(
-            "You can create a demo avatar without an API token."
+        st.download_button(
+            "⬇️ Download AI image",
+            data=st.session_state.generated_ai_image,
+            file_name="ai_avatar.png",
+            mime="image/png",
+            use_container_width=True
         )
-
-        if clicked:
-            current_prompt = st.session_state["prompt"].strip()
-            current_style = st.session_state["style"]
-            current_mood = st.session_state["mood"]
-
-            if not current_prompt:
-                st.error(
-                    "Please enter a description for your avatar."
-                )
-            else:
-                with st.spinner("Creating your avatar..."):
-                    ai_result, message = request_ai_image(
-                        current_prompt,
-                        current_style,
-                        current_mood
-                    )
-
-                    if ai_result is not None:
-                        image_bytes, content_type = ai_result
-
-                        st.session_state["avatar_bytes"] = image_bytes
-                        st.session_state["avatar_kind"] = "image"
-                        st.session_state["avatar_mime"] = content_type
-                        st.session_state["avatar_message"] = message
-
-                    else:
-                        svg = svg_avatar(
-                            current_prompt,
-                            current_style,
-                            current_mood
-                        )
-
-                        st.session_state["avatar_bytes"] = (
-                            svg.encode("utf-8")
-                        )
-                        st.session_state["avatar_kind"] = "svg"
-                        st.session_state["avatar_mime"] = "image/svg+xml"
-                        st.session_state["avatar_message"] = message
-
-                st.rerun()
-
-
-# --------------------------------------------------
-# RIGHT PANEL: AVATAR PREVIEW AND DOWNLOAD
-# --------------------------------------------------
-
-with right:
-    with st.container(border=True):
-        st.subheader("③ Your creation")
-        st.caption("LIVE PREVIEW")
-
-        if st.session_state["avatar_bytes"] is not None:
-
-            if st.session_state["avatar_kind"] == "svg":
-                # FIX: Render SVG in a dedicated HTML component.
-                svg_markup = (
-                    st.session_state["avatar_bytes"].decode("utf-8")
-                )
-
-                components.html(
-                    f"""
-                    <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <meta name="viewport"
-                              content="width=device-width, initial-scale=1">
-                        <style>
-                            * {{
-                                box-sizing: border-box;
-                            }}
-                            html, body {{
-                                margin: 0;
-                                padding: 0;
-                                width: 100%;
-                                background: #FFFFFF;
-                                overflow: hidden;
-                            }}
-                            .avatar-wrapper {{
-                                width: 100%;
-                                max-width: 440px;
-                                margin: 0 auto;
-                                overflow: hidden;
-                                border-radius: 20px;
-                            }}
-                            svg {{
-                                display: block;
-                                width: 100%;
-                                height: auto;
-                            }}
-                        </style>
-                    </head>
-                    <body>
-                        <div class="avatar-wrapper">
-                            {svg_markup}
-                        </div>
-                    </body>
-                    </html>
-                    """,
-                    height=450,
-                    scrolling=False
-                )
-
-                extension = "svg"
-
-            else:
-                st.image(
-                    st.session_state["avatar_bytes"],
-                    use_container_width=True
-                )
-
-                mime = st.session_state["avatar_mime"].lower()
-
-                if "png" in mime:
-                    extension = "png"
-                elif "jpeg" in mime or "jpg" in mime:
-                    extension = "jpg"
-                elif "webp" in mime:
-                    extension = "webp"
-                else:
-                    extension = "img"
-
-            st.success("Avatar created successfully!")
-
-            st.caption(st.session_state["avatar_message"])
-
-            st.download_button(
-                "↓ Download avatar",
-                data=st.session_state["avatar_bytes"],
-                file_name=f"avatar-creator.{extension}",
-                mime=st.session_state["avatar_mime"],
-                use_container_width=True
-            )
-
-        else:
-            # Initial preview before the first generation.
-            components.html(
-                """
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <meta name="viewport"
-                          content="width=device-width, initial-scale=1">
-                    <style>
-                        * {
-                            box-sizing: border-box;
-                        }
-                        html, body {
-                            margin: 0;
-                            padding: 0;
-                            background: #FFFFFF;
-                            font-family: Arial, sans-serif;
-                        }
-                        .placeholder {
-                            min-height: 350px;
-                            border-radius: 18px;
-                            background: linear-gradient(
-                                145deg, #E0E7FF, #FFFFFF
-                            );
-                            border: 1px solid #D9E0EC;
-                            display: flex;
-                            flex-direction: column;
-                            align-items: center;
-                            justify-content: center;
-                            text-align: center;
-                            padding: 24px;
-                        }
-                        .symbol {
-                            font-size: 64px;
-                            color: #4F46E5;
-                        }
-                        .heading {
-                            font-size: 22px;
-                            font-weight: 700;
-                            color: #172033;
-                            margin: 10px 0;
-                        }
-                        .description {
-                            color: #475569;
-                            font-size: 14px;
-                            line-height: 1.6;
-                        }
-                    </style>
-                </head>
-                <body>
-                    <div class="placeholder">
-                        <div class="symbol">✧</div>
-                        <div class="heading">Your avatar awaits</div>
-                        <div class="description">
-                            Enter a description and click Generate
-                            to create your first avatar.
-                        </div>
-                    </div>
-                </body>
-                </html>
-                """,
-                height=370,
-                scrolling=False
-            )
-
-            st.info("Ready to create your avatar.")
-
-        st.markdown("---")
-
-        st.write(
-            "✦ Personalized  ·  ◉ Instant preview  ·  ⇩ Download"
-        )
-
-        if (
-            st.session_state["avatar_kind"] == "svg"
-            and st.session_state["avatar_bytes"] is not None
-        ):
-            st.caption(
-                "Built-in SVG demo mode. This is a generated "
-                "illustration, not a trained AI model."
-            )
-
-
-# --------------------------------------------------
-# FEEDBACK SECTION
-# --------------------------------------------------
-
-with st.container(border=True):
-    st.subheader("Help us improve")
-
-    rating = st.radio(
-        "Rate your experience",
-        [1, 2, 3, 4, 5],
-        horizontal=True,
-        format_func=lambda n: "★" * n
-    )
-
-    feedback = st.text_input(
-        "Optional feedback",
-        max_chars=500,
-        placeholder="What could be improved?"
-    )
-
-    if st.button("Send feedback ↗"):
-        st.success(
-            "Thank you! This demo does not store feedback "
-            "in a database."
-        )
-
 
 # --------------------------------------------------
 # FOOTER
 # --------------------------------------------------
 
-st.markdown("""
-<div style="
-    text-align:center;
-    color:#64748B;
-    font-size:.8rem;
-    font-weight:600;
-    letter-spacing:.1em;
-    padding-top:2rem;
-">
-    AVATAR AI · CAPSTONE PROJECT
-</div>
-""", unsafe_allow_html=True)
+st.divider()
+
+st.markdown(
+    """
+    <div style="text-align:center; padding:10px; color:#77778d;">
+        <b>Avatar Creator AI</b><br>
+        Create • Customize • Imagine
+    </div>
+    """,
+    unsafe_allow_html=True
+)
