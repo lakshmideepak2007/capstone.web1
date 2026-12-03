@@ -1,14 +1,20 @@
+
 import os
+import html
 import requests
 import streamlit as st
 
 st.set_page_config(
     page_title="Avatar Creator AI",
     page_icon="✦",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# Hugging Face configuration
+# --------------------------------------------------
+# HUGGING FACE CONFIGURATION
+# --------------------------------------------------
+
 try:
     HF_TOKEN = str(st.secrets.get("HF_TOKEN", "")).strip()
     HF_MODEL = str(
@@ -25,25 +31,42 @@ except Exception:
     ).strip()
 
 
-# Avatar presets
+# --------------------------------------------------
+# AVATAR PRESETS
+# --------------------------------------------------
+
 PRESETS = {
     "Friendly": {
-        "prompt": "A friendly cartoon avatar with warm colors and a welcoming smile",
+        "prompt": (
+            "A friendly cartoon avatar with warm colors "
+            "and a welcoming smile"
+        ),
         "style": "3D cartoon",
         "mood": "Friendly"
     },
     "Creative": {
-        "prompt": "A creative colorful avatar with bold colors and an artistic background",
+        "prompt": (
+            "A creative colorful avatar with bold colors "
+            "and an artistic background"
+        ),
         "style": "Minimal vector",
         "mood": "Playful"
     },
     "Professional": {
-        "prompt": "A polished professional profile avatar wearing smart casual clothes, soft studio lighting, clean background",
+        "prompt": (
+            "A polished professional profile avatar wearing "
+            "smart casual clothes, soft studio lighting, "
+            "and a clean background"
+        ),
         "style": "Professional portrait",
         "mood": "Confident"
     },
     "Dreamy": {
-        "prompt": "A dreamy pastel avatar with soft colors, gentle expression, subtle sparkles, peaceful background",
+        "prompt": (
+            "A dreamy pastel avatar with soft colors, "
+            "a gentle expression, subtle sparkles, "
+            "and a peaceful background"
+        ),
         "style": "Watercolor illustration",
         "mood": "Dreamy"
     }
@@ -54,8 +77,12 @@ STYLE_HINTS = {
     "Anime": "anime illustration",
     "Minimal vector": "minimal vector illustration, clean shapes",
     "Pixel art": "pixel art portrait",
-    "Watercolor illustration": "watercolor illustration, soft paper texture",
-    "Professional portrait": "professional friendly profile portrait"
+    "Watercolor illustration": (
+        "watercolor illustration, soft paper texture"
+    ),
+    "Professional portrait": (
+        "professional friendly profile portrait"
+    )
 }
 
 MOODS = [
@@ -67,7 +94,10 @@ MOODS = [
 ]
 
 
-# Built-in SVG avatar generator
+# --------------------------------------------------
+# BUILT-IN SVG AVATAR GENERATOR
+# --------------------------------------------------
+
 def svg_avatar(prompt, style, mood):
     palettes = [
         ("#4F46E5", "#F1C6A8", "#2B1B14", "#4F46E5"),
@@ -78,8 +108,11 @@ def svg_avatar(prompt, style, mood):
     ]
 
     bg, skin, hair, shirt = palettes[
-        sum(ord(c) for c in prompt + style + mood) % len(palettes)
+        sum(ord(c) for c in prompt + style + mood)
+        % len(palettes)
     ]
+
+    safe_style = html.escape(style.upper())
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg"
     width="640" height="640" viewBox="0 0 512 512"
@@ -99,10 +132,14 @@ def svg_avatar(prompt, style, mood):
 
     <rect width="512" height="512" rx="48" fill="url(#bg)"/>
 
-    <circle cx="256" cy="220" r="174" fill="#FFFFFF" opacity=".22"/>
+    <circle cx="256" cy="220" r="174"
+        fill="#FFFFFF" opacity=".22"/>
 
-    <circle cx="80" cy="110" r="12" fill="#FFFFFF" opacity=".8"/>
-    <circle cx="423" cy="145" r="8" fill="#FFFFFF" opacity=".8"/>
+    <circle cx="80" cy="110" r="12"
+        fill="#FFFFFF" opacity=".8"/>
+
+    <circle cx="423" cy="145" r="8"
+        fill="#FFFFFF" opacity=".8"/>
 
     <path d="M74 512 Q92 350 256 350 Q420 350 438 512Z"
         fill="url(#shirt)"/>
@@ -110,7 +147,8 @@ def svg_avatar(prompt, style, mood):
     <path d="M218 334 L218 391 Q256 419 294 391 L294 334Z"
         fill="{skin}"/>
 
-    <ellipse cx="256" cy="222" rx="112" ry="133" fill="{skin}"/>
+    <ellipse cx="256" cy="222" rx="112" ry="133"
+        fill="{skin}"/>
 
     <path d="M145 220 Q117 76 253 70 Q391 68 369 224
         L348 176 Q290 166 249 132 Q216 174 157 181Z"
@@ -124,28 +162,35 @@ def svg_avatar(prompt, style, mood):
         fill="none" stroke="{hair}" stroke-width="18"
         stroke-linecap="round"/>
 
-    <ellipse cx="215" cy="230" rx="10" ry="13" fill="#292331"/>
-    <ellipse cx="297" cy="230" rx="10" ry="13" fill="#292331"/>
+    <ellipse cx="215" cy="230" rx="10" ry="13"
+        fill="#292331"/>
+
+    <ellipse cx="297" cy="230" rx="10" ry="13"
+        fill="#292331"/>
 
     <path d="M226 282 Q256 307 286 282"
         fill="none" stroke="#8E4B48" stroke-width="8"
         stroke-linecap="round"/>
 
-    <path d="M181 207 Q210 193 232 207 M280 207 Q304 193 331 207"
+    <path d="M181 207 Q210 193 232 207
+        M280 207 Q304 193 331 207"
         fill="none" stroke="{hair}" stroke-width="9"
         stroke-linecap="round"/>
 
-    <rect x="150" y="420" width="212" height="42" rx="21"
-        fill="#FFFFFF" opacity=".18"/>
+    <rect x="115" y="420" width="282" height="42"
+        rx="21" fill="#FFFFFF" opacity=".18"/>
 
     <text x="256" y="447" font-family="Arial,sans-serif"
         font-size="15" text-anchor="middle" fill="#FFFFFF"
-        font-weight="700">{style.upper()}</text>
+        font-weight="700">{safe_style}</text>
 
     </svg>"""
 
 
-# AI image generation using Hugging Face
+# --------------------------------------------------
+# HUGGING FACE AI IMAGE GENERATION
+# --------------------------------------------------
+
 def request_ai_image(prompt, style, mood):
     if not HF_TOKEN:
         return None, (
@@ -153,7 +198,18 @@ def request_ai_image(prompt, style, mood):
             "The built-in SVG avatar was used."
         )
 
-    url = f"https://api-inference.huggingface.co/models/{HF_MODEL}"
+    url = (
+        "https://api-inference.huggingface.co/models/"
+        f"{HF_MODEL}"
+    )
+
+    description = (
+        "Avatar portrait, "
+        f"{STYLE_HINTS.get(style, style)} style, "
+        f"{mood} mood, centered head and shoulders, "
+        "clean background, high quality. "
+        f"Description: {prompt}"
+    )
 
     try:
         response = requests.post(
@@ -162,21 +218,18 @@ def request_ai_image(prompt, style, mood):
                 "Authorization": f"Bearer {HF_TOKEN}",
                 "Accept": "image/png"
             },
-            json={
-                "inputs": (
-                    "Avatar portrait, "
-                    f"{STYLE_HINTS.get(style, style)} style, "
-                    f"{mood} mood, centered head and shoulders, "
-                    "clean background, high quality. "
-                    f"Description: {prompt}"
-                )
-            },
+            json={"inputs": description},
             timeout=90
         )
 
-        content_type = response.headers.get("content-type", "")
+        content_type = response.headers.get(
+            "content-type", ""
+        )
 
-        if response.ok and content_type.startswith("image/"):
+        if (
+            response.ok
+            and content_type.startswith("image/")
+        ):
             return (
                 response.content,
                 content_type
@@ -184,7 +237,7 @@ def request_ai_image(prompt, style, mood):
 
         message = (
             "The AI provider did not return an image. "
-            "Check the token, model access, and provider availability."
+            "Check your token, model access, and provider availability."
         )
 
         try:
@@ -198,14 +251,64 @@ def request_ai_image(prompt, style, mood):
 
         return None, message
 
-    except requests.RequestException as exc:
-        return None, f"Could not reach the AI provider: {exc}"
+    except requests.RequestException:
+        return None, (
+            "Could not reach the AI provider. "
+            "Check your internet connection and try again."
+        )
 
 
-# Clear and readable light theme
+# --------------------------------------------------
+# SESSION STATE INITIALIZATION
+# IMPORTANT: DO THIS BEFORE CREATING WIDGETS
+# --------------------------------------------------
+
+if "prompt" not in st.session_state:
+    st.session_state["prompt"] = PRESETS["Friendly"]["prompt"]
+
+if "style" not in st.session_state:
+    st.session_state["style"] = PRESETS["Friendly"]["style"]
+
+if "mood" not in st.session_state:
+    st.session_state["mood"] = PRESETS["Friendly"]["mood"]
+
+if "avatar_bytes" not in st.session_state:
+    st.session_state["avatar_bytes"] = None
+
+if "avatar_kind" not in st.session_state:
+    st.session_state["avatar_kind"] = "svg"
+
+if "avatar_message" not in st.session_state:
+    st.session_state["avatar_message"] = ""
+
+if "avatar_mime" not in st.session_state:
+    st.session_state["avatar_mime"] = "image/svg+xml"
+
+
+# --------------------------------------------------
+# PRESET CALLBACK
+# MUST RUN BEFORE THE NEXT WIDGET RENDER
+# --------------------------------------------------
+
+def apply_preset(name):
+    preset = PRESETS[name]
+
+    # Safe: Streamlit executes this callback before
+    # rerunning the script and rendering the widgets.
+    st.session_state["prompt"] = preset["prompt"]
+    st.session_state["style"] = preset["style"]
+    st.session_state["mood"] = preset["mood"]
+
+
+# --------------------------------------------------
+# LIGHT THEME AND READABLE UI
+# --------------------------------------------------
+
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+@import url(
+'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap'
+);
 
 :root {
     --background: #F5F7FC;
@@ -254,9 +357,9 @@ p, label, .stCaption {
 
 .kicker {
     color: #4338CA;
-    font-size: 0.85rem;
+    font-size: .85rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
+    letter-spacing: .12em;
     margin-top: 1rem;
 }
 
@@ -265,7 +368,7 @@ p, label, .stCaption {
     line-height: 1.15;
     font-weight: 700;
     color: var(--text);
-    margin: 0.7rem 0 1rem;
+    margin: .7rem 0 1rem;
     overflow-wrap: anywhere;
 }
 
@@ -282,7 +385,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 1.4rem;
-    box-shadow: 0 5px 20px rgba(15, 23, 42, 0.06);
+    box-shadow: 0 5px 20px rgba(15, 23, 42, .06);
 }
 
 [data-testid="stTextArea"] label,
@@ -318,7 +421,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-radius: 10px;
     font-weight: 700;
     border: 1px solid #C7D2E3;
-    transition: all 0.2s ease;
+    transition: all .2s ease;
 }
 
 .stButton > button[kind="primary"] {
@@ -394,7 +497,10 @@ hr {
 """, unsafe_allow_html=True)
 
 
-# Page heading
+# --------------------------------------------------
+# PAGE HEADER
+# --------------------------------------------------
+
 st.markdown(
     '<div class="brand">✦ Avatar<span>AI</span></div>',
     unsafe_allow_html=True
@@ -406,56 +512,39 @@ st.markdown(
 )
 
 st.markdown(
-    '<div class="hero">Create an avatar that<br><span>feels like you.</span></div>',
+    '<div class="hero">Create an avatar that<br>'
+    '<span>feels like you.</span></div>',
     unsafe_allow_html=True
 )
 
 st.markdown(
-    '<div class="copy">Describe your imagination. Customize your style. '
-    'Bring your digital identity to life.</div>',
+    '<div class="copy">Describe your imagination. '
+    'Customize your style. Bring your digital identity '
+    'to life.</div>',
     unsafe_allow_html=True
 )
 
 
-# Initialize session state
-if "prompt" not in st.session_state:
-    st.session_state.prompt = PRESETS["Friendly"]["prompt"]
+# --------------------------------------------------
+# MAIN LAYOUT
+# --------------------------------------------------
 
-if "style" not in st.session_state:
-    st.session_state.style = PRESETS["Friendly"]["style"]
-
-if "mood" not in st.session_state:
-    st.session_state.mood = PRESETS["Friendly"]["mood"]
-
-if "avatar_bytes" not in st.session_state:
-    st.session_state.avatar_bytes = None
-
-if "avatar_kind" not in st.session_state:
-    st.session_state.avatar_kind = "svg"
-
-if "avatar_message" not in st.session_state:
-    st.session_state.avatar_message = ""
-
-if "avatar_mime" not in st.session_state:
-    st.session_state.avatar_mime = "image/svg+xml"
+left, right = st.columns(
+    [1.05, 0.95],
+    gap="large"
+)
 
 
-# Callback: apply preset before widgets are rendered again
-def apply_preset(name):
-    st.session_state.prompt = PRESETS[name]["prompt"]
-    st.session_state.style = PRESETS[name]["style"]
-    st.session_state.mood = PRESETS[name]["mood"]
+# --------------------------------------------------
+# LEFT PANEL: CUSTOMIZATION
+# --------------------------------------------------
 
-
-# Main layout
-left, right = st.columns([1.05, 0.95], gap="large")
-
-
-# Left panel: avatar customization
 with left:
     with st.container(border=True):
         st.subheader("① Describe your avatar")
 
+        # Do not assign to st.session_state["prompt"]
+        # after this widget is instantiated.
         prompt = st.text_area(
             "What should your avatar look like?",
             key="prompt",
@@ -474,7 +563,7 @@ with left:
         with c1:
             st.selectbox(
                 "Art style",
-                list(STYLE_HINTS),
+                list(STYLE_HINTS.keys()),
                 key="style"
             )
 
@@ -489,7 +578,6 @@ with left:
 
         preset_cols = st.columns(2)
 
-        # FIXED: callbacks update widget state safely
         for i, name in enumerate(PRESETS):
             with preset_cols[i % 2]:
                 st.button(
@@ -501,10 +589,7 @@ with left:
                 )
 
                 st.caption(
-                    PRESETS[name].get(
-                        "description",
-                        PRESETS[name]["mood"]
-                    )
+                    PRESETS[name]["mood"]
                 )
 
         clicked = st.button(
@@ -514,85 +599,96 @@ with left:
         )
 
         st.caption(
-            "Works without an API key using the built-in SVG generator."
+            "Without an API key, the built-in SVG generator "
+            "creates a demo avatar."
         )
 
         if clicked:
-            if not prompt.strip():
-                st.error("Please enter a description for your avatar.")
+            current_prompt = st.session_state["prompt"].strip()
+            current_style = st.session_state["style"]
+            current_mood = st.session_state["mood"]
 
+            if not current_prompt:
+                st.error(
+                    "Please enter a description for your avatar."
+                )
             else:
                 with st.spinner("Creating your avatar..."):
-                    ai, message = request_ai_image(
-                        prompt.strip(),
-                        st.session_state.style,
-                        st.session_state.mood
+                    ai_result, message = request_ai_image(
+                        current_prompt,
+                        current_style,
+                        current_mood
                     )
 
-                    if ai:
-                        st.session_state.avatar_bytes, content_type = ai
+                    if ai_result:
+                        image_bytes, content_type = ai_result
 
-                        st.session_state.avatar_kind = (
-                            "png"
-                            if "png" in content_type
-                            else "image"
+                        st.session_state["avatar_bytes"] = image_bytes
+                        st.session_state["avatar_kind"] = "image"
+                        st.session_state["avatar_mime"] = content_type
+                        st.session_state["avatar_message"] = message
+                    else:
+                        svg = svg_avatar(
+                            current_prompt,
+                            current_style,
+                            current_mood
                         )
 
-                        st.session_state.avatar_mime = content_type
-                        st.session_state.avatar_message = message
-
-                    else:
-                        st.session_state.avatar_bytes = svg_avatar(
-                            prompt.strip(),
-                            st.session_state.style,
-                            st.session_state.mood
-                        ).encode("utf-8")
-
-                        st.session_state.avatar_kind = "svg"
-                        st.session_state.avatar_mime = "image/svg+xml"
-                        st.session_state.avatar_message = message
+                        st.session_state["avatar_bytes"] = (
+                            svg.encode("utf-8")
+                        )
+                        st.session_state["avatar_kind"] = "svg"
+                        st.session_state["avatar_mime"] = "image/svg+xml"
+                        st.session_state["avatar_message"] = message
 
                 st.rerun()
 
 
-# Right panel: avatar preview and download
+# --------------------------------------------------
+# RIGHT PANEL: PREVIEW AND DOWNLOAD
+# --------------------------------------------------
+
 with right:
     with st.container(border=True):
         st.subheader("③ Your creation")
         st.caption("LIVE PREVIEW")
 
-        if st.session_state.avatar_bytes:
-            if st.session_state.avatar_kind == "svg":
+        if st.session_state["avatar_bytes"]:
+            if st.session_state["avatar_kind"] == "svg":
+                svg_markup = (
+                    st.session_state["avatar_bytes"].decode("utf-8")
+                )
+
                 st.markdown(
-                    f'<div style="max-width:440px;margin:auto;'
-                    f'border-radius:20px;overflow:hidden">'
-                    f'{st.session_state.avatar_bytes.decode("utf-8")}'
-                    f'</div>',
+                    '<div style="max-width:440px;margin:auto;'
+                    'border-radius:20px;overflow:hidden">'
+                    f'{svg_markup}'
+                    '</div>',
                     unsafe_allow_html=True
                 )
 
-                ext = "svg"
-
+                extension = "svg"
             else:
                 st.image(
-                    st.session_state.avatar_bytes,
+                    st.session_state["avatar_bytes"],
                     use_container_width=True
                 )
 
-                ext = (
-                    "png"
-                    if "png" in st.session_state.avatar_mime
-                    else "img"
-                )
+                if "png" in st.session_state["avatar_mime"]:
+                    extension = "png"
+                elif "jpeg" in st.session_state["avatar_mime"]:
+                    extension = "jpg"
+                else:
+                    extension = "img"
 
             st.success("Avatar created successfully")
-            st.caption(st.session_state.avatar_message)
+            st.caption(st.session_state["avatar_message"])
 
             st.download_button(
                 "↓ Download avatar",
-                data=st.session_state.avatar_bytes,
-                file_name=f"avatar-creator.{ext}",
-                mime=st.session_state.avatar_mime,
+                data=st.session_state["avatar_bytes"],
+                file_name=f"avatar-creator.{extension}",
+                mime=st.session_state["avatar_mime"],
                 use_container_width=True
             )
 
@@ -632,15 +728,18 @@ with right:
         )
 
         if (
-            st.session_state.avatar_kind == "svg"
-            and st.session_state.avatar_bytes
+            st.session_state["avatar_kind"] == "svg"
+            and st.session_state["avatar_bytes"]
         ):
             st.caption(
                 "Built-in SVG demo mode. This is not a trained AI model."
             )
 
 
-# Feedback section
+# --------------------------------------------------
+# FEEDBACK SECTION
+# --------------------------------------------------
+
 with st.container(border=True):
     st.subheader("Help us improve")
 
@@ -663,7 +762,10 @@ with st.container(border=True):
         )
 
 
-# Footer
+# --------------------------------------------------
+# FOOTER
+# --------------------------------------------------
+
 st.markdown("""
 <div style="
     text-align:center;
