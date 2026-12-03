@@ -1,513 +1,553 @@
-
-import os
 import io
-import streamlit as st
-from PIL import Image, ImageOps
-from huggingface_hub import InferenceClient
+import os
+import re
+import uuid
+import base64
+from datetime import datetime, timezone
+from xml.sax.saxutils import escape
 
-# ==================================================
-# PAGE CONFIG
-# ==================================================
+import streamlit as st
+from PIL import Image
+
+try:
+    from supabase import create_client
+except ImportError:
+    create_client = None
+
+try:
+    from huggingface_hub import InferenceClient
+except ImportError:
+    InferenceClient = None
+
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Avatar Creator AI",
     page_icon="✦",
     layout="wide",
-    initial_sidebar_state="expanded"
 )
-
-# ==================================================
-# HUGGING FACE CONFIGURATION
-# ==================================================
-
-DEFAULT_MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
-
-try:
-    HF_TOKEN = str(st.secrets.get("HF_TOKEN", "")).strip()
-    HF_MODEL = str(
-        st.secrets.get("HF_MODEL", DEFAULT_MODEL)
-    ).strip()
-except Exception:
-    HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
-    HF_MODEL = os.getenv("HF_MODEL", DEFAULT_MODEL).strip()
-
-# ==================================================
-# THEME
-# ==================================================
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-.stApp {
-    background: linear-gradient(135deg, #f8f9ff, #eef2ff);
-    color: #20243a;
-    font-family: 'Inter', sans-serif;
-}
-
-.block-container {
-    max-width: 1250px;
-    padding-top: 1.5rem;
-    padding-bottom: 3rem;
-}
-
-.hero {
-    padding: 30px;
-    border-radius: 24px;
-    background: linear-gradient(120deg, #6d5dfc, #b15cff, #f19acb);
-    color: white;
-    margin-bottom: 24px;
-    box-shadow: 0 12px 35px rgba(95,75,220,.18);
-}
-
-.hero h1 {
-    font-size: clamp(30px, 5vw, 46px);
-    font-weight: 800;
-}
-
-.hero p {
-    font-size: 16px;
-}
-
-div[data-testid="stSidebar"] {
-    background: white;
-}
-
-.stButton > button,
-.stDownloadButton > button {
-    border-radius: 12px;
-    min-height: 44px;
-    font-weight: 600;
-}
-
-div[data-testid="stFileUploader"] {
-    background: white;
-    border-radius: 16px;
-    padding: 12px;
-}
-
+    .stApp {
+        background: linear-gradient(135deg, #f7f8ff, #eef2ff);
+    }
+    .block-container {
+        max-width: 1150px;
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+    }
+    .hero {
+        padding: 28px;
+        border-radius: 22px;
+        background: white;
+        border: 1px solid #e3e7f5;
+        margin-bottom: 22px;
+    }
+    .hero h1 {
+        color: #3730a3;
+        margin-bottom: 8px;
+    }
+    .hero p {
+        color: #596579;
+        font-size: 1.05rem;
+    }
+    .preview {
+        background: white;
+        border: 1px solid #e1e6f0;
+        border-radius: 20px;
+        padding: 20px;
+        text-align: center;
+    }
+    div.stButton > button {
+        border-radius: 10px;
+        min-height: 44px;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# ==================================================
-# OPTIONS
-# ==================================================
 
-SKIN_TONES = {
-    "Porcelain": "#ffe0cc",
-    "Fair": "#f4c7a5",
-    "Light": "#e8b28b",
-    "Medium": "#c9875b",
-    "Tan": "#a96842",
-    "Brown": "#805033",
-    "Deep brown": "#563522",
-    "Ebony": "#38251f",
-}
+# --------------------------------------------------
+# SECRETS AND CONNECTIONS
+# --------------------------------------------------
 
-HAIR_COLORS = {
-    "Black": "#211b26",
-    "Dark brown": "#4a2d25",
-    "Brown": "#70452f",
-    "Blonde": "#e7c56c",
-    "Red": "#b84436",
-    "Pink": "#ed75b5",
-    "Purple": "#8855d7",
-    "Blue": "#437bd5",
-    "White": "#eeeeee",
-}
+def secret_value(name, default=""):
+    try:
+        return str(st.secrets.get(name, default)).strip()
+    except Exception:
+        return os.getenv(name, default).strip()
 
-EYE_COLORS = [
-    "Brown", "Dark brown", "Blue", "Green",
-    "Hazel", "Grey", "Purple"
-]
 
-HAIR_STYLES = [
-    "Short", "Long", "Curly", "Wavy",
-    "Ponytail", "Bob cut", "Bun", "Bald"
-]
+@st.cache_resource
+def get_supabase_client(url, key):
+    if not url or not key or create_client is None:
+        return None
+    return create_client(url, key)
 
-FACE_SHAPES = ["Oval", "Round", "Square", "Heart", "Long"]
 
-EXPRESSIONS = [
-    "Friendly smile", "Big smile", "Neutral",
-    "Happy laughing", "Surprised"
-]
+supabase = None
+supabase_error = None
 
-ACCESSORIES = [
-    "None", "Glasses", "Sunglasses",
-    "Earrings", "Headphones"
-]
+try:
+    supabase_url = secret_value("SUPABASE_URL")
+    supabase_key = secret_value("SUPABASE_KEY")
 
-BACKGROUNDS = [
-    "Lavender", "Sky blue", "Peach", "Mint",
-    "Pink", "Cream", "Dark night", "White"
-]
+    if not supabase_url or not supabase_key:
+        supabase_error = "Add SUPABASE_URL and SUPABASE_KEY in Streamlit Secrets."
+    else:
+        supabase = get_supabase_client(supabase_url, supabase_key)
 
-STYLES = [
-    "3D cartoon character",
-    "Pixar-like stylized 3D character",
-    "Anime portrait",
-    "Professional digital portrait",
-    "Cute chibi avatar",
-    "Fantasy character",
-    "Semi-realistic digital avatar",
-    "Watercolor illustration"
-]
+except Exception as exc:
+    supabase_error = str(exc)
 
-# ==================================================
+
+# --------------------------------------------------
+# AI IMAGE GENERATION
+# --------------------------------------------------
+
+def generate_ai_avatar(image, prompt):
+    token = secret_value("HF_TOKEN")
+    model = secret_value("HF_MODEL")
+
+    if not token:
+        raise ValueError(
+            "Hugging Face token is missing. Add HF_TOKEN in Streamlit Secrets."
+        )
+
+    if not model:
+        raise ValueError(
+            "Add HF_MODEL in Streamlit Secrets using an image-to-image model."
+        )
+
+    if InferenceClient is None:
+        raise ValueError(
+            "huggingface_hub is not installed. Update requirements.txt."
+        )
+
+    client = InferenceClient(
+        model=model,
+        token=token,
+        timeout=180,
+    )
+
+    result = client.image_to_image(
+        image=image,
+        prompt=prompt,
+    )
+
+    if isinstance(result, Image.Image):
+        return result.convert("RGB")
+
+    if hasattr(result, "read"):
+        return Image.open(result).convert("RGB")
+
+    raise ValueError("The AI model returned an unsupported image result.")
+
+
+# --------------------------------------------------
 # SVG AVATAR FALLBACK
-# ==================================================
+# --------------------------------------------------
 
 def create_svg_avatar(
-    skin_name,
-    hair_name,
-    eye_color,
-    hair_style,
-    face_shape,
+    name,
+    skin,
+    hair,
+    background,
+    eyes,
     expression,
     accessory,
-    background
 ):
-    skin = SKIN_TONES[skin_name]
-    hair = HAIR_COLORS[hair_name]
+    safe_name = escape(name.strip() or "My Avatar")
 
-    bg_colors = {
-        "Lavender": "#e9e3ff",
-        "Sky blue": "#dff1ff",
-        "Peach": "#ffe5d8",
-        "Mint": "#dff8ec",
-        "Pink": "#ffe2f0",
-        "Cream": "#fff4d9",
-        "Dark night": "#24243e",
-        "White": "#ffffff",
-    }
+    mouth = {
+        "Happy": '<path d="M145 157 Q180 195 215 157" '
+                 'fill="none" stroke="#713f36" stroke-width="6" '
+                 'stroke-linecap="round"/>',
+        "Neutral": '<path d="M151 169 L209 169" '
+                   'fill="none" stroke="#713f36" stroke-width="6" '
+                   'stroke-linecap="round"/>',
+        "Surprised": '<ellipse cx="180" cy="166" rx="13" ry="17" '
+                     'fill="#713f36"/>',
+    }.get(expression, "")
 
-    bg = bg_colors[background]
+    eye_shapes = {
+        "Round": (
+            '<circle cx="145" cy="132" r="9" fill="#24243b"/>'
+            '<circle cx="215" cy="132" r="9" fill="#24243b"/>'
+        ),
+        "Soft": (
+            '<ellipse cx="145" cy="132" rx="9" ry="5" fill="#24243b"/>'
+            '<ellipse cx="215" cy="132" rx="9" ry="5" fill="#24243b"/>'
+        ),
+    }.get(eyes, "")
 
-    face_paths = {
-        "Oval": "M100 48 C65 48 43 78 45 119 C47 163 69 190 100 190 C131 190 153 163 155 119 C157 78 135 48 100 48 Z",
-        "Round": "M100 49 C62 49 42 78 43 117 C44 159 66 188 100 190 C134 188 156 159 157 117 C158 78 138 49 100 49 Z",
-        "Square": "M57 57 Q100 38 143 57 L151 132 Q145 181 100 190 Q55 181 49 132 Z",
-        "Heart": "M100 189 C83 174 46 145 45 105 C44 66 74 43 100 67 C126 43 156 66 155 105 C154 145 117 174 100 189 Z",
-        "Long": "M100 39 C67 39 48 72 50 121 C52 166 70 193 100 198 C130 193 148 166 150 121 C152 72 133 39 100 39 Z"
-    }
+    accessory_svg = {
+        "None": "",
+        "Glasses": (
+            '<g fill="none" stroke="#26324b" stroke-width="5">'
+            '<circle cx="145" cy="132" r="20"/>'
+            '<circle cx="215" cy="132" r="20"/>'
+            '<path d="M165 132 L195 132"/>'
+            '</g>'
+        ),
+        "Crown": (
+            '<path d="M112 69 L105 35 L143 57 L180 23 '
+            'L217 57 L255 35 L248 69 Z" fill="#fbbf24"/>'
+        ),
+    }.get(accessory, "")
 
-    hair_shapes = {
-        "Short": f'<path d="M45 91 Q42 38 100 35 Q157 38 155 91 L143 77 Q128 60 107 62 Q75 57 55 84 Z" fill="{hair}"/>',
-        "Long": f'<path d="M43 92 Q35 35 100 34 Q165 35 157 92 L163 175 L143 175 L143 88 Q100 53 57 88 L57 175 L37 175 Z" fill="{hair}"/>',
-        "Curly": f'<g fill="{hair}"><circle cx="55" cy="65" r="21"/><circle cx="76" cy="45" r="22"/><circle cx="101" cy="39" r="23"/><circle cx="126" cy="45" r="22"/><circle cx="146" cy="66" r="21"/><path d="M43 76 Q100 39 157 76 L151 96 Q100 65 49 96 Z"/></g>',
-        "Wavy": f'<path d="M43 92 Q29 55 58 42 Q78 27 94 43 Q117 24 135 44 Q165 54 155 94 Q140 73 128 73 Q110 85 96 72 Q75 85 58 77 Z" fill="{hair}"/>',
-        "Ponytail": f'<path d="M47 91 Q38 35 100 35 Q160 35 153 91 L143 78 Q120 56 101 63 Q72 58 55 83 Z" fill="{hair}"/><path d="M145 66 Q178 80 164 126 Q157 141 148 129 L151 83 Z" fill="{hair}"/>',
-        "Bob cut": f'<path d="M43 95 Q34 31 100 33 Q166 31 157 95 L157 148 L140 162 L142 91 Q126 66 101 64 Q74 64 57 91 L60 162 L43 148 Z" fill="{hair}"/>',
-        "Bun": f'<circle cx="101" cy="29" r="23" fill="{hair}"/><path d="M44 91 Q41 37 100 37 Q159 37 156 91 L143 78 Q124 60 101 64 Q75 59 56 84 Z" fill="{hair}"/>',
-        "Bald": ""
-    }
+    return f"""<svg xmlns="http://www.w3.org/2000/svg"
+        width="360" height="420" viewBox="0 0 360 420">
+      <rect width="360" height="420" rx="24" fill="{background}"/>
+      <ellipse cx="180" cy="360" rx="100" ry="18" fill="#000000" opacity=".08"/>
+      <path d="M65 355 Q70 245 180 245 Q290 245 295 355 Z"
+            fill="#6366f1"/>
+      <path d="M145 235 L145 265 Q180 290 215 265 L215 235 Z"
+            fill="{skin}"/>
+      <ellipse cx="180" cy="150" rx="82" ry="100" fill="{skin}"/>
+      <path d="M98 132 Q88 47 180 47 Q270 43 262 132
+               L250 112 Q225 81 177 85 Q134 81 108 113 Z"
+            fill="{hair}"/>
+      <path d="M99 117 Q83 158 105 190 L113 150 Z" fill="{hair}"/>
+      <path d="M261 117 Q277 158 255 190 L247 150 Z" fill="{hair}"/>
+      {eye_shapes}
+      {mouth}
+      {accessory_svg}
+      <text x="180" y="394" text-anchor="middle"
+            font-family="Arial, sans-serif" font-size="17"
+            font-weight="600" fill="#ffffff">{safe_name}</text>
+    </svg>"""
 
-    if expression == "Neutral":
-        mouth = '<path d="M84 156 L116 156" stroke="#9a4f51" stroke-width="4" stroke-linecap="round"/>'
-    elif expression == "Surprised":
-        mouth = '<ellipse cx="100" cy="157" rx="7" ry="9" fill="#9a4f51"/>'
-    elif expression == "Happy laughing":
-        mouth = '<path d="M78 148 Q100 178 122 148 Q100 193 78 148 Z" fill="#873c48"/>'
-    elif expression == "Big smile":
-        mouth = '<path d="M77 149 Q100 177 123 149 Q100 185 77 149 Z" fill="#9a4f51"/>'
+
+# --------------------------------------------------
+# SAVE IMAGE TO SUPABASE STORAGE AND DATABASE
+# --------------------------------------------------
+
+def save_avatar_to_supabase(
+    image_bytes,
+    filename,
+    content_type,
+    avatar_style,
+    prompt,
+):
+    if supabase is None:
+        raise RuntimeError(
+            supabase_error or "Supabase connection is not configured."
+        )
+
+    # Unique file path prevents filename collisions.
+    safe_filename = re.sub(
+        r"[^A-Za-z0-9._-]",
+        "_",
+        filename,
+    )
+    storage_path = (
+        f"{datetime.now(timezone.utc):%Y/%m/%d}/"
+        f"{uuid.uuid4().hex}_{safe_filename}"
+    )
+
+    # Upload the actual image file.
+    supabase.storage.from_("avatars").upload(
+        path=storage_path,
+        file=image_bytes,
+        file_options={
+            "content-type": content_type,
+            "upsert": "false",
+        },
+    )
+
+    # Get the URL for this public bucket.
+    public_result = supabase.storage.from_("avatars").get_public_url(
+        storage_path
+    )
+
+    if isinstance(public_result, str):
+        image_url = public_result
+    elif isinstance(public_result, dict):
+        image_url = (
+            public_result.get("publicUrl")
+            or public_result.get("publicURL")
+            or ""
+        )
     else:
-        mouth = '<path d="M81 151 Q100 169 119 151" stroke="#9a4f51" stroke-width="4" fill="none" stroke-linecap="round"/>'
+        image_url = str(public_result)
 
-    accessory_svg = ""
+    # Save the metadata only after the upload succeeds.
+    record = {
+        "filename": filename,
+        "avatar_style": avatar_style,
+        "prompt": prompt,
+        "storage_path": storage_path,
+        "image_url": image_url,
+    }
 
-    if accessory == "Glasses":
-        accessory_svg = """
-        <g fill="none" stroke="#343247" stroke-width="4">
-            <rect x="58" y="101" width="35" height="27" rx="9"/>
-            <rect x="107" y="101" width="35" height="27" rx="9"/>
-            <path d="M93 112 L107 112"/>
-        </g>
-        """
-    elif accessory == "Sunglasses":
-        accessory_svg = """
-        <g fill="#28263b" stroke="#28263b" stroke-width="3">
-            <rect x="58" y="101" width="35" height="26" rx="8"/>
-            <rect x="107" y="101" width="35" height="26" rx="8"/>
-            <path d="M93 112 L107 112"/>
-        </g>
-        """
-    elif accessory == "Earrings":
-        accessory_svg = """
-        <g fill="#e6b84e">
-            <circle cx="46" cy="135" r="4"/>
-            <circle cx="154" cy="135" r="4"/>
-        </g>
-        """
-    elif accessory == "Headphones":
-        accessory_svg = """
-        <path d="M42 104 A58 58 0 0 1 158 104"
-              fill="none" stroke="#48445d" stroke-width="9"/>
-        <rect x="36" y="99" width="15" height="31" rx="6" fill="#48445d"/>
-        <rect x="149" y="99" width="15" height="31" rx="6" fill="#48445d"/>
-        """
+    supabase.table("avatar_history").insert(record).execute()
 
-    eyes = "#68412c"
-    if eye_color == "Blue":
-        eyes = "#4c91d8"
-    elif eye_color == "Green":
-        eyes = "#4d9a68"
-    elif eye_color == "Grey":
-        eyes = "#8b98a8"
-    elif eye_color == "Hazel":
-        eyes = "#a47a3f"
-    elif eye_color == "Purple":
-        eyes = "#8d63c7"
-    elif eye_color == "Dark brown":
-        eyes = "#35251f"
-
-    return f"""
-    <svg xmlns="http://www.w3.org/2000/svg"
-         width="400" height="440" viewBox="0 0 200 220">
-        <rect width="200" height="220" rx="20" fill="{bg}"/>
-        <path d="M58 185 Q100 167 142 185 L170 225 L30 225 Z" fill="#6c50d9"/>
-        <path d="M43 111 C30 42 60 20 100 25 C144 20 170 56 157 112 L151 150 L49 150 Z" fill="{hair}"/>
-        <ellipse cx="47" cy="122" rx="10" ry="15" fill="{skin}"/>
-        <ellipse cx="153" cy="122" rx="10" ry="15" fill="{skin}"/>
-        <path d="{face_paths[face_shape]}" fill="{skin}"/>
-        <path d="M62 98 Q76 90 90 98" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>
-        <path d="M110 98 Q124 90 138 98" stroke="#49332e" stroke-width="4" fill="none" stroke-linecap="round"/>
-        <ellipse cx="76" cy="112" rx="10" ry="11" fill="white"/>
-        <circle cx="76" cy="112" r="6" fill="{eyes}"/>
-        <ellipse cx="124" cy="112" rx="10" ry="11" fill="white"/>
-        <circle cx="124" cy="112" r="6" fill="{eyes}"/>
-        <path d="M100 116 L95 137 Q100 141 105 137" stroke="#9c624a" stroke-width="2.5" fill="none"/>
-        {mouth}
-        {hair_shapes[hair_style]}
-        {accessory_svg}
-    </svg>
-    """
+    return image_url, storage_path
 
 
-# ==================================================
-# HEADER
-# ==================================================
+# --------------------------------------------------
+# WEBSITE HEADER
+# --------------------------------------------------
 
 st.markdown("""
 <div class="hero">
     <h1>✦ Avatar Creator AI</h1>
-    <p>Upload your photo, customize your avatar, generate an AI portrait,
-    and download your result.</p>
+    <p>Create a custom avatar, transform your photo with AI,
+    save your creation to the cloud, and download it anytime.</p>
 </div>
 """, unsafe_allow_html=True)
 
-# ==================================================
+
+# --------------------------------------------------
 # SIDEBAR CUSTOMIZATION
-# ==================================================
+# --------------------------------------------------
 
 st.sidebar.title("🎨 Avatar Studio")
-st.sidebar.caption("Customize your digital character.")
+st.sidebar.caption("Customize your avatar")
+
+avatar_name = st.sidebar.text_input(
+    "Avatar name",
+    value="My Avatar",
+)
 
 avatar_style = st.sidebar.selectbox(
     "Avatar style",
-    STYLES,
-    index=0
+    [
+        "3D Cartoon",
+        "Anime",
+        "Digital Art",
+        "Cute Character",
+        "Professional Portrait",
+    ],
 )
 
-face_shape = st.sidebar.selectbox("Face shape", FACE_SHAPES)
-skin_name = st.sidebar.selectbox("Skin tone", list(SKIN_TONES.keys()))
-hair_style = st.sidebar.selectbox("Hairstyle", HAIR_STYLES)
-hair_name = st.sidebar.selectbox("Hair color", list(HAIR_COLORS.keys()))
-eye_color = st.sidebar.selectbox("Eye color", EYE_COLORS)
-expression = st.sidebar.selectbox("Expression", EXPRESSIONS)
-accessory = st.sidebar.selectbox("Accessories", ACCESSORIES)
-background = st.sidebar.selectbox("Background", BACKGROUNDS)
-
-# ==================================================
-# PHOTO UPLOAD
-# ==================================================
-
-st.subheader("📸 Upload your photo")
-
-uploaded_file = st.file_uploader(
-    "Choose a clear face photo",
-    type=["png", "jpg", "jpeg", "webp"]
+skin = st.sidebar.selectbox(
+    "Skin tone",
+    ["#F1C7A5", "#D99A72", "#A96D4F", "#70452F", "#F6D8C4"],
 )
 
-# ==================================================
-# MAIN CONTENT
-# ==================================================
+hair = st.sidebar.selectbox(
+    "Hair color",
+    ["#2D1B13", "#5B3524", "#111827", "#D4A72C", "#9B4D35"],
+)
 
-left, right = st.columns(2, gap="large")
+background = st.sidebar.selectbox(
+    "Background",
+    ["#DDE7FF", "#FCE7F3", "#DCFCE7", "#FEF3C7", "#EDE9FE"],
+)
 
-original_image = None
+eyes = st.sidebar.selectbox("Eyes", ["Round", "Soft"])
+expression = st.sidebar.selectbox(
+    "Expression",
+    ["Happy", "Neutral", "Surprised"],
+)
+accessory = st.sidebar.selectbox(
+    "Accessory",
+    ["None", "Glasses", "Crown"],
+)
 
-if uploaded_file is not None:
-    try:
-        original_image = ImageOps.exif_transpose(
-            Image.open(uploaded_file)
-        ).convert("RGB")
 
-        original_image.thumbnail((1024, 1024))
+# --------------------------------------------------
+# MAIN WORKSPACE
+# --------------------------------------------------
 
-    except Exception:
-        st.error("This image could not be opened. Please upload another image.")
-        st.stop()
+left, right = st.columns([1, 1], gap="large")
 
 with left:
-    st.subheader("Original photo")
+    st.subheader("1. Upload your photo")
+    uploaded_photo = st.file_uploader(
+        "Choose a photo (optional)",
+        type=["png", "jpg", "jpeg", "webp"],
+        help="Upload a photo if you want to try AI image-to-image generation.",
+    )
 
-    if original_image is not None:
-        st.image(original_image, use_container_width=True)
+    if uploaded_photo is not None:
+        try:
+            original_image = Image.open(uploaded_photo).convert("RGB")
+            st.image(
+                original_image,
+                caption="Your original photo",
+                use_container_width=True,
+            )
+        except Exception:
+            original_image = None
+            st.error("The uploaded image could not be opened.")
     else:
-        st.info("Upload your photo to see it here.")
+        original_image = None
+
+    st.subheader("2. Describe your avatar")
+    prompt = st.text_area(
+        "AI prompt",
+        value=(
+            f"Create a {avatar_style.lower()} avatar inspired by the uploaded "
+            "photo. Keep the person's recognizable facial features, hairstyle, "
+            "and expression. Clean background, polished details, high quality."
+        ),
+        height=120,
+        key="avatar_prompt",
+    )
+
+    generate_mode = st.radio(
+        "Generation method",
+        [
+            "AI transform uploaded photo",
+            "Create customizable SVG avatar",
+        ],
+    )
+
+    if st.button("✨ Generate Avatar", type="primary", use_container_width=True):
+        if generate_mode == "AI transform uploaded photo":
+            if original_image is None:
+                st.warning("Upload a photo first to use AI image transformation.")
+            else:
+                with st.spinner("Generating your avatar..."):
+                    try:
+                        generated_image = generate_ai_avatar(
+                            original_image,
+                            prompt,
+                        )
+                        output = io.BytesIO()
+                        generated_image.save(output, format="PNG")
+
+                        st.session_state["avatar_bytes"] = output.getvalue()
+                        st.session_state["avatar_filename"] = "avatar.png"
+                        st.session_state["avatar_content_type"] = "image/png"
+                        st.session_state["avatar_style"] = avatar_style
+                        st.session_state["avatar_prompt"] = prompt
+                        st.session_state["avatar_generated"] = True
+
+                    except Exception as exc:
+                        st.error(f"AI generation failed: {exc}")
+
+        else:
+            svg = create_svg_avatar(
+                avatar_name,
+                skin,
+                hair,
+                background,
+                eyes,
+                expression,
+                accessory,
+            )
+            st.session_state["avatar_bytes"] = svg.encode("utf-8")
+            st.session_state["avatar_filename"] = "avatar.svg"
+            st.session_state["avatar_content_type"] = "image/svg+xml"
+            st.session_state["avatar_style"] = avatar_style
+            st.session_state["avatar_prompt"] = prompt
+            st.session_state["avatar_generated"] = True
+
 
 with right:
-    st.subheader("Avatar preview")
+    st.subheader("3. Avatar preview")
 
-    svg_avatar = create_svg_avatar(
-        skin_name,
-        hair_name,
-        eye_color,
-        hair_style,
-        face_shape,
-        expression,
-        accessory,
-        background
-    )
+    if st.session_state.get("avatar_generated", False):
+        avatar_bytes = st.session_state["avatar_bytes"]
+        avatar_filename = st.session_state["avatar_filename"]
+        avatar_content_type = st.session_state["avatar_content_type"]
 
-    st.components.v1.html(
-        svg_avatar,
-        height=440,
-        scrolling=False
-    )
+        if avatar_content_type == "image/svg+xml":
+            svg_b64 = base64.b64encode(avatar_bytes).decode("utf-8")
+            st.markdown(
+                f'<div class="preview">'
+                f'<img alt="Generated avatar" '
+                f'src="data:image/svg+xml;base64,{svg_b64}" '
+                f'style="width:100%;max-width:360px;height:auto;"/>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.image(
+                avatar_bytes,
+                caption="Your generated avatar",
+                use_container_width=True,
+            )
 
-    st.download_button(
-        "⬇️ Download customizable SVG avatar",
-        data=svg_avatar.encode("utf-8"),
-        file_name="avatar.svg",
-        mime="image/svg+xml",
-        use_container_width=True
-    )
+        st.caption(f"File: {avatar_filename}")
 
-# ==================================================
-# AI IMAGE-TO-IMAGE GENERATION
-# ==================================================
-
-st.divider()
-st.subheader("✨ Generate an AI avatar from your photo")
-
-prompt_extra = st.text_area(
-    "Optional instructions",
-    placeholder="Example: soft studio lighting, colorful background, detailed 3D character",
-    height=90
-)
-
-preserve_face = st.checkbox(
-    "Try to preserve my original facial appearance",
-    value=True
-)
-
-if st.button(
-    "✨ Generate AI avatar",
-    type="primary",
-    use_container_width=True
-):
-    if original_image is None:
-        st.error("Please upload a photo first.")
-
-    elif not HF_TOKEN:
-        st.error(
-            "Hugging Face token is missing. Add HF_TOKEN in "
-            "Streamlit Cloud → Settings → Secrets."
+        st.download_button(
+            label="⬇️ Download Image",
+            data=avatar_bytes,
+            file_name=avatar_filename,
+            mime=avatar_content_type,
+            use_container_width=True,
         )
+
+        st.divider()
+        st.subheader("4. Save to cloud")
+
+        if supabase is None:
+            st.warning(
+                "Supabase is not connected. Check SUPABASE_URL and "
+                "SUPABASE_KEY in Streamlit Secrets."
+            )
+
+        if st.button(
+            "☁️ Save Avatar to Supabase",
+            type="primary",
+            use_container_width=True,
+            disabled=(supabase is None),
+        ):
+            # Avoid duplicate uploads from repeated clicks in the same session.
+            if st.session_state.get("avatar_saved_bytes") == avatar_bytes:
+                st.info("This avatar has already been saved in this session.")
+            else:
+                with st.spinner("Uploading image and saving its details..."):
+                    try:
+                        image_url, storage_path = save_avatar_to_supabase(
+                            image_bytes=avatar_bytes,
+                            filename=avatar_filename,
+                            content_type=avatar_content_type,
+                            avatar_style=st.session_state.get(
+                                "avatar_style", avatar_style
+                            ),
+                            prompt=st.session_state.get(
+                                "avatar_prompt", prompt
+                            ),
+                        )
+
+                        st.session_state["avatar_saved_bytes"] = avatar_bytes
+                        st.session_state["avatar_saved_url"] = image_url
+                        st.session_state["avatar_saved_path"] = storage_path
+
+                        st.success("Avatar image and details saved successfully!")
+                        st.write("**Storage path:**")
+                        st.code(storage_path)
+
+                        if image_url:
+                            st.markdown(
+                                f"[Open saved avatar image]({image_url})"
+                            )
+
+                    except Exception as exc:
+                        st.error(
+                            "Could not save the avatar. Check your Supabase "
+                            "bucket, table, and security policies."
+                        )
+                        st.code(str(exc))
 
     else:
-        style_prompt = (
-            f"Transform the provided input photo into a {avatar_style}. "
-            f"Face shape: {face_shape}. "
-            f"Skin tone: {skin_name}. "
-            f"Hair style: {hair_style}. "
-            f"Hair color: {hair_name}. "
-            f"Eye color: {eye_color}. "
-            f"Expression: {expression}. "
-            f"Accessories: {accessory}. "
-            f"Background: {background}. "
-            "Centered portrait, polished lighting, high-quality image."
+        st.info(
+            "Generate an avatar first. Your image preview, download option, "
+            "and Supabase Save button will appear here."
         )
 
-        if preserve_face:
-            style_prompt += (
-                " Preserve the person's recognizable facial identity, "
-                "facial proportions, and overall appearance from the input photo."
-            )
 
-        if prompt_extra.strip():
-            style_prompt += " " + prompt_extra.strip()
-
-        try:
-            with st.spinner(
-                "Connecting to Hugging Face and generating your avatar..."
-            ):
-                client = InferenceClient(
-                    provider="auto",
-                    api_key=HF_TOKEN,
-                    timeout=180
-                )
-
-                # This requires a model that supports image-to-image.
-                generated = client.image_to_image(
-                    image=original_image,
-                    prompt=style_prompt,
-                    model=HF_MODEL
-                )
-
-                generated = generated.convert("RGB")
-
-                output = io.BytesIO()
-                generated.save(output, format="PNG")
-                png_bytes = output.getvalue()
-
-                st.session_state["ai_avatar_png"] = png_bytes
-                st.session_state["ai_avatar_prompt"] = style_prompt
-
-            st.success("AI avatar generated successfully!")
-
-        except Exception as exc:
-            st.error("AI avatar generation failed.")
-            st.warning(
-                "Check your token, model access, provider availability, "
-                "and whether the selected model supports image-to-image."
-            )
-            st.code(str(exc)[:1800])
-
-# ==================================================
-# DISPLAY AI RESULT
-# ==================================================
-
-if st.session_state.get("ai_avatar_png"):
-    st.divider()
-    st.subheader("🪄 Your generated AI avatar")
-
-    st.image(
-        st.session_state["ai_avatar_png"],
-        caption="AI-generated avatar",
-        use_container_width=True
-    )
-
-    st.download_button(
-        "⬇️ Download AI avatar as PNG",
-        data=st.session_state["ai_avatar_png"],
-        file_name="my_ai_avatar.png",
-        mime="image/png",
-        type="primary",
-        use_container_width=True
-    )
-
-# ==================================================
-# FOOTER
-# ==================================================
+# --------------------------------------------------
+# CONNECTION STATUS
+# --------------------------------------------------
 
 st.divider()
+with st.expander("Backend connection status"):
+    if supabase is not None:
+        st.success("Supabase client configured")
+    else:
+        st.error(supabase_error or "Supabase is not configured")
 
-st.markdown("""
-<div style="text-align:center; color:#77778d; padding:12px;">
-    <b>Avatar Creator AI</b><br>
-    Upload • Customize • Create • Download
-</div>
-""", unsafe_allow_html=True)
+    if secret_value("HF_TOKEN"):
+        st.success("Hugging Face token configured")
+    else:
+        st.warning("Hugging Face token missing; AI transformation is unavailable.")
