@@ -164,10 +164,10 @@ def request_ai_image(prompt, style, mood):
             },
             json={
                 "inputs": (
-                    f"Avatar portrait, "
+                    "Avatar portrait, "
                     f"{STYLE_HINTS.get(style, style)} style, "
                     f"{mood} mood, centered head and shoulders, "
-                    f"clean background, high quality. "
+                    "clean background, high quality. "
                     f"Description: {prompt}"
                 )
             },
@@ -248,8 +248,7 @@ p, label, .stCaption {
     padding-bottom: 1.2rem;
 }
 
-.brand span,
-.hero span {
+.brand span, .hero span {
     color: var(--primary);
 }
 
@@ -278,7 +277,6 @@ p, label, .stCaption {
     margin-bottom: 1.8rem;
 }
 
-/* Clear white cards */
 div[data-testid="stVerticalBlockBorderWrapper"] {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -287,7 +285,6 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     box-shadow: 0 5px 20px rgba(15, 23, 42, 0.06);
 }
 
-/* Input labels */
 [data-testid="stTextArea"] label,
 [data-testid="stTextInput"] label,
 [data-testid="stSelectbox"] label,
@@ -297,7 +294,6 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     font-size: 1rem !important;
 }
 
-/* Text areas and text inputs */
 [data-testid="stTextArea"] textarea,
 [data-testid="stTextInput"] input {
     background: #FFFFFF !important;
@@ -306,19 +302,16 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-radius: 10px !important;
 }
 
-/* Select boxes */
 [data-testid="stSelectbox"] > div > div {
     background: #FFFFFF !important;
     color: var(--text) !important;
     border-color: #B8C4D6 !important;
 }
 
-/* Dropdown text */
 [data-testid="stSelectbox"] * {
     color: var(--text);
 }
 
-/* Buttons */
 .stButton > button,
 .stDownloadButton > button {
     min-height: 3rem;
@@ -328,7 +321,6 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     transition: all 0.2s ease;
 }
 
-/* Primary button */
 .stButton > button[kind="primary"] {
     background: var(--primary);
     color: #FFFFFF;
@@ -341,7 +333,6 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-color: var(--primary-hover);
 }
 
-/* Secondary and download buttons */
 .stButton > button:not([kind="primary"]),
 .stDownloadButton > button {
     background: #FFFFFF;
@@ -355,39 +346,32 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-color: var(--primary);
 }
 
-/* Improve captions and helper text */
 [data-testid="stCaptionContainer"] {
     color: #475569 !important;
 }
 
-/* Improve success, info and error messages */
 [data-testid="stAlert"] {
     border-radius: 12px;
 }
 
-/* Dividers */
 hr {
     border-color: var(--border);
 }
 
-/* Download preview images */
 [data-testid="stImage"] img {
     border-radius: 14px;
 }
 
-/* Feedback radio options */
 [data-testid="stRadio"] {
     color: var(--text);
 }
 
-/* Keyboard focus visibility */
 .stButton > button:focus-visible,
 .stDownloadButton > button:focus-visible {
     outline: 3px solid #818CF8;
     outline-offset: 3px;
 }
 
-/* Mobile layout */
 @media (max-width: 700px) {
     .block-container {
         padding: 1rem;
@@ -456,6 +440,13 @@ if "avatar_mime" not in st.session_state:
     st.session_state.avatar_mime = "image/svg+xml"
 
 
+# Callback: apply preset before widgets are rendered again
+def apply_preset(name):
+    st.session_state.prompt = PRESETS[name]["prompt"]
+    st.session_state.style = PRESETS[name]["style"]
+    st.session_state.mood = PRESETS[name]["mood"]
+
+
 # Main layout
 left, right = st.columns([1.05, 0.95], gap="large")
 
@@ -498,13 +489,7 @@ with left:
 
         preset_cols = st.columns(2)
 
-        # FIX: update widget values through a callback
-        # before Streamlit renders the widgets again.
-        def apply_preset(name):
-            st.session_state.prompt = PRESETS[name]["prompt"]
-            st.session_state.style = PRESETS[name]["style"]
-            st.session_state.mood = PRESETS[name]["mood"]
-
+        # FIXED: callbacks update widget state safely
         for i, name in enumerate(PRESETS):
             with preset_cols[i % 2]:
                 st.button(
