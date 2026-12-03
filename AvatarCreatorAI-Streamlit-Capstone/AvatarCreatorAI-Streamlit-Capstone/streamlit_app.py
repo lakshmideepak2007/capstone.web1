@@ -202,7 +202,7 @@ def request_ai_image(prompt, style, mood):
         return None, f"Could not reach the AI provider: {exc}"
 
 
-# Updated clear and readable theme
+# Clear and readable light theme
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
@@ -498,17 +498,22 @@ with left:
 
         preset_cols = st.columns(2)
 
+        # FIX: update widget values through a callback
+        # before Streamlit renders the widgets again.
+        def apply_preset(name):
+            st.session_state.prompt = PRESETS[name]["prompt"]
+            st.session_state.style = PRESETS[name]["style"]
+            st.session_state.mood = PRESETS[name]["mood"]
+
         for i, name in enumerate(PRESETS):
             with preset_cols[i % 2]:
-                if st.button(
+                st.button(
                     f"✦ {name}",
                     key=f"preset_{name}",
-                    use_container_width=True
-                ):
-                    st.session_state.prompt = PRESETS[name]["prompt"]
-                    st.session_state.style = PRESETS[name]["style"]
-                    st.session_state.mood = PRESETS[name]["mood"]
-                    st.rerun()
+                    use_container_width=True,
+                    on_click=apply_preset,
+                    args=(name,)
+                )
 
                 st.caption(
                     PRESETS[name].get(
