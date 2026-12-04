@@ -12,9 +12,9 @@ from diffusers import StableDiffusionImg2ImgPipeline
 from supabase import create_client
 
 
-# ==================================================
+# =====================================================
 # PAGE CONFIGURATION
-# ==================================================
+# =====================================================
 
 st.set_page_config(
     page_title="Avatar Creator AI",
@@ -50,24 +50,32 @@ div.stDownloadButton > button {
 """, unsafe_allow_html=True)
 
 
-# ==================================================
-# SETTINGS
-# ==================================================
+# =====================================================
+# AI SETTINGS
+# =====================================================
 
 MODEL_ID = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
+# Reduce CPU overhead on small cloud servers.
+if DEVICE == "cpu":
+    torch.set_num_threads(min(4, os.cpu_count() or 2))
 
-# ==================================================
+
+# =====================================================
 # SUPABASE CONNECTION
-# ==================================================
+# =====================================================
 
 def read_secret(name):
     try:
         value = st.secrets.get(name, "")
-        return str(value).strip()
+        if value:
+            return str(value).strip()
     except Exception:
-        return os.getenv(name, "").strip()
+        pass
+
+    return os.getenv(name, "").strip()
 
 
 @st.cache_resource
@@ -83,33 +91,35 @@ try:
     supabase_key = read_secret("SUPABASE_KEY")
 
     if supabase_url and supabase_key:
-        supabase = connect_supabase(supabase_url, supabase_key)
+        supabase = connect_supabase(
+            supabase_url,
+            supabase_key,
+        )
     else:
         supabase_error = (
             "Add SUPABASE_URL and SUPABASE_KEY "
             "to Streamlit Secrets."
         )
+
 except Exception as error:
     supabase_error = str(error)
 
 
-# ==================================================
-# LOAD OPEN-SOURCE AI MODEL
-# ==================================================
+# =====================================================
+# LOAD AI MODEL
+# =====================================================
 
 @st.cache_resource(show_spinner=False)
 def load_ai_model():
     dtype = (
         torch.float16
-        if torch.cuda.is_available()
+        if DEVICE == "cuda"
         else torch.float32
     )
 
     pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
         MODEL_ID,
         torch_dtype=dtype,
-        safety_checker=None,
-        requires_safety_checker=False,
     )
 
     pipeline = pipeline.to(DEVICE)
@@ -118,9 +128,9 @@ def load_ai_model():
     return pipeline
 
 
-# ==================================================
-# GENERATE AVATAR
-# ==================================================
+# =====================================================
+# GENERATE AI AVATAR
+# =====================================================
 
 def generate_avatar(
     original_image,
@@ -136,10 +146,11 @@ def generate_avatar(
         original_image
     ).convert("RGB")
 
-    image.thumbnail((512, 512))
+    # Smaller images use less memory and are faster on CPU.
+    image.thumbnail((256, 256))
 
-    width = max(256, (image.width // 8) * 8)
-    height = max(256, (image.height // 8) * 8)
+    width = max(128, (image.width // 8) * 8)
+    height = max(128, (image.height // 8) * 8)
 
     image = image.resize(
         (width, height),
@@ -156,7 +167,7 @@ def generate_avatar(
             negative_prompt=negative_prompt,
             image=image,
             strength=strength,
-            guidance_scale=7.5,
+            guidance_scale=6.5,
             num_inference_steps=int(steps),
             generator=generator,
         )
@@ -164,9 +175,9 @@ def generate_avatar(
     return result.images[0].convert("RGB")
 
 
-# ==================================================
-# SAVE TO SUPABASE STORAGE AND DATABASE
-# ==================================================
+# =====================================================
+# SAVE AVATAR TO SUPABASE
+# =====================================================
 
 def save_avatar(image_bytes, filename, style, prompt):
     if supabase is None:
@@ -188,7 +199,6 @@ def save_avatar(image_bytes, filename, style, prompt):
         + safe_filename
     )
 
-    # Upload the PNG to the Supabase Storage bucket.
     supabase.storage.from_("avatars").upload(
         path=storage_path,
         file=image_bytes,
@@ -198,8 +208,6 @@ def save_avatar(image_bytes, filename, style, prompt):
         },
     )
 
-    # Get the public URL. The avatars bucket must be public
-    # for this URL to be accessible without authentication.
     public_result = (
         supabase.storage
         .from_("avatars")
@@ -219,7 +227,6 @@ def save_avatar(image_bytes, filename, style, prompt):
             getattr(public_result, "data", public_result)
         )
 
-    # Match the column names in your existing table.
     record = {
         "filename": safe_filename,
         "avatar_style": style,
@@ -236,8 +243,6 @@ def save_avatar(image_bytes, filename, style, prompt):
     except Exception as error:
         error_text = str(error).lower()
 
-        # Older tables may not have an image_url column.
-        # Retry only for that specific schema problem.
         if (
             "image_url" in error_text
             and (
@@ -257,26 +262,26 @@ def save_avatar(image_bytes, filename, style, prompt):
     return image_url, storage_path
 
 
-# ==================================================
-# WEBSITE HEADER
-# ==================================================
+# =====================================================
+# HEADER
+# =====================================================
 
 st.markdown("""
 <div class="hero">
     <h1>🎨 Avatar Creator AI</h1>
-    <p>Upload your photo and transform it into a
-    stylized avatar using an open-source AI model.</p>
-    <p>Hugging Face API token: not required by this app.</p>
+    <p>Transform your photo into a stylized avatar using
+    an open-source AI image-generation model.</p>
+    <p>Designed with lightweight settings for cloud hosting.</p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# ==================================================
+# =====================================================
 # SIDEBAR SETTINGS
-# ==================================================
+# =====================================================
 
 with st.sidebar:
-    st.header("Avatar Studio")
+    st.header("🎨 Avatar Studio")
 
     avatar_name = st.text_input(
         "Avatar name",
@@ -296,22 +301,26 @@ with st.sidebar:
 
     strength = st.slider(
         "Transformation strength",
-        min_value=0.35,
+        min_value=0.45,
         max_value=0.85,
-        value=0.65,
+        value=0.70,
         step=0.05,
         help=(
-            "Higher values change the photo more, "
-            "but may also change facial features."
+            "Higher values change the original image more, "
+            "but can change facial features."
         ),
     )
 
     steps = st.slider(
-        "AI quality steps",
-        min_value=10,
-        max_value=30,
-        value=20,
-        step=5,
+        "AI generation steps",
+        min_value=4,
+        max_value=10,
+        value=5,
+        step=1,
+        help=(
+            "Fewer steps are faster. More steps may improve "
+            "quality but take longer."
+        ),
     )
 
     seed = st.number_input(
@@ -322,10 +331,12 @@ with st.sidebar:
         step=1,
     )
 
+    st.caption(f"AI device: {DEVICE.upper()}")
 
-# ==================================================
+
+# =====================================================
 # UPLOAD AND GENERATION
-# ==================================================
+# =====================================================
 
 left, right = st.columns(2, gap="large")
 
@@ -333,7 +344,7 @@ with left:
     st.subheader("1. Upload your photo")
 
     uploaded_file = st.file_uploader(
-        "Choose your original photo",
+        "Choose your photo",
         type=["png", "jpg", "jpeg", "webp"],
         key="avatar_upload",
     )
@@ -345,9 +356,10 @@ with left:
             "stylized portrait. Preserve the person's "
             "general hairstyle, skin tone, pose and "
             "recognizable facial features. Use clean "
-            "shading, detailed eyes, attractive lighting, "
-            "vibrant colors and a polished illustration. "
-            "Keep the same person recognizable."
+            "shading, detailed eyes, vibrant colors, "
+            "soft cinematic lighting and polished "
+            "digital illustration. Keep the same person "
+            "recognizable."
         ),
         height=150,
     )
@@ -356,8 +368,8 @@ with left:
         "Avoid",
         value=(
             "blurry, low quality, distorted face, "
-            "extra eyes, deformed features, duplicate person, "
-            "text, watermark"
+            "deformed features, extra eyes, duplicate person, "
+            "watermark, text"
         ),
     )
 
@@ -380,6 +392,7 @@ with left:
 
         except Exception:
             st.error("Could not open this image.")
+            original_image = None
 
     generate_clicked = st.button(
         "✨ Generate AI Avatar",
@@ -391,6 +404,9 @@ with left:
         if original_image is None:
             st.warning("Please upload a valid photo first.")
 
+        elif not prompt.strip():
+            st.warning("Please enter an avatar description.")
+
         else:
             try:
                 full_prompt = (
@@ -398,9 +414,8 @@ with left:
                 )
 
                 with st.spinner(
-                    "Loading the AI model and generating "
-                    "your avatar. The first run may take "
-                    "several minutes..."
+                    "Generating your avatar. "
+                    "The first run may take several minutes..."
                 ):
                     avatar_image = generate_avatar(
                         original_image=original_image,
@@ -437,6 +452,7 @@ with left:
                     "generated_avatar_prompt"
                 ] = full_prompt
 
+                # Reset save status for the new avatar.
                 st.session_state.pop(
                     "saved_avatar_bytes", None
                 )
@@ -447,19 +463,19 @@ with left:
                     "saved_avatar_path", None
                 )
 
-                st.success("Avatar generation completed!")
+                st.success("AI avatar generated successfully!")
 
             except Exception as error:
                 st.error(
-                    "AI avatar generation failed. "
-                    "Check the error details below."
+                    "Avatar generation failed. "
+                    "See the error details below."
                 )
                 st.code(str(error))
 
 
-# ==================================================
-# PREVIEW, DOWNLOAD, AND SAVE
-# ==================================================
+# =====================================================
+# PREVIEW, DOWNLOAD AND SAVE
+# =====================================================
 
 with right:
     st.subheader("2. Your generated avatar")
@@ -497,21 +513,24 @@ with right:
                 "You can still download your avatar."
             )
 
-        if st.button(
+        save_clicked = st.button(
             "☁️ Save Avatar",
             type="primary",
             disabled=(supabase is None),
             use_container_width=True,
-        ):
-            if st.session_state.get(
-                "saved_avatar_bytes"
-            ) == avatar_bytes:
+        )
+
+        if save_clicked:
+            if (
+                st.session_state.get("saved_avatar_bytes")
+                == avatar_bytes
+            ):
                 st.info("This avatar has already been saved.")
 
             else:
                 try:
                     with st.spinner(
-                        "Uploading image and saving details..."
+                        "Uploading avatar and saving details..."
                     ):
                         image_url, storage_path = save_avatar(
                             image_bytes=avatar_bytes,
@@ -544,9 +563,9 @@ with right:
 
                 except Exception as error:
                     st.error(
-                        "Could not save the avatar. "
-                        "Check your Supabase bucket, "
-                        "table columns and policies."
+                        "Could not save to Supabase. "
+                        "Check your bucket, table columns "
+                        "and access policies."
                     )
                     st.code(str(error))
 
@@ -569,14 +588,14 @@ with right:
 
     else:
         st.info(
-            "Your generated avatar will appear here. "
+            "Your avatar will appear here after generation. "
             "Upload a photo and click Generate AI Avatar."
         )
 
 
-# ==================================================
+# =====================================================
 # BACKEND STATUS
-# ==================================================
+# =====================================================
 
 st.divider()
 
@@ -592,7 +611,8 @@ with st.expander("Backend status"):
         )
 
     st.caption(
-        "AI model: Stable Diffusion image-to-image. "
-        "No Hugging Face API token is configured or required "
-        "by this code. The public model must still be downloadable."
+        "Model: Stable Diffusion image-to-image. "
+        "No Hugging Face API token is configured by this code. "
+        "The public model must still be downloadable, and "
+        "generation speed depends on the available hardware."
     )
