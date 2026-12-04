@@ -12,10 +12,7 @@ from diffusers import StableDiffusionImg2ImgPipeline
 from supabase import create_client
 
 
-# =====================================================
 # PAGE CONFIGURATION
-# =====================================================
-
 st.set_page_config(
     page_title="Avatar Creator AI",
     page_icon="🎨",
@@ -50,23 +47,15 @@ div.stDownloadButton > button {
 """, unsafe_allow_html=True)
 
 
-# =====================================================
 # AI SETTINGS
-# =====================================================
-
 MODEL_ID = "stable-diffusion-v1-5/stable-diffusion-v1-5"
-
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-# Reduce CPU overhead on small cloud servers.
 if DEVICE == "cpu":
     torch.set_num_threads(min(4, os.cpu_count() or 2))
 
 
-# =====================================================
 # SUPABASE CONNECTION
-# =====================================================
-
 def read_secret(name):
     try:
         value = st.secrets.get(name, "")
@@ -74,7 +63,6 @@ def read_secret(name):
             return str(value).strip()
     except Exception:
         pass
-
     return os.getenv(name, "").strip()
 
 
@@ -91,31 +79,20 @@ try:
     supabase_key = read_secret("SUPABASE_KEY")
 
     if supabase_url and supabase_key:
-        supabase = connect_supabase(
-            supabase_url,
-            supabase_key,
-        )
+        supabase = connect_supabase(supabase_url, supabase_key)
     else:
         supabase_error = (
             "Add SUPABASE_URL and SUPABASE_KEY "
             "to Streamlit Secrets."
         )
-
 except Exception as error:
     supabase_error = str(error)
 
 
-# =====================================================
 # LOAD AI MODEL
-# =====================================================
-
 @st.cache_resource(show_spinner=False)
 def load_ai_model():
-    dtype = (
-        torch.float16
-        if DEVICE == "cuda"
-        else torch.float32
-    )
+    dtype = torch.float16 if DEVICE == "cuda" else torch.float32
 
     pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
         MODEL_ID,
@@ -128,10 +105,7 @@ def load_ai_model():
     return pipeline
 
 
-# =====================================================
-# GENERATE AI AVATAR
-# =====================================================
-
+# GENERATE AVATAR
 def generate_avatar(
     original_image,
     prompt,
@@ -146,8 +120,8 @@ def generate_avatar(
         original_image
     ).convert("RGB")
 
-    # Smaller images use less memory and are faster on CPU.
-    image.thumbnail((256, 256))
+    # Smaller dimensions reduce the amount of computation.
+    image.thumbnail((128, 128))
 
     width = max(128, (image.width // 8) * 8)
     height = max(128, (image.height // 8) * 8)
@@ -167,7 +141,7 @@ def generate_avatar(
             negative_prompt=negative_prompt,
             image=image,
             strength=strength,
-            guidance_scale=6.5,
+            guidance_scale=5.0,
             num_inference_steps=int(steps),
             generator=generator,
         )
@@ -175,10 +149,7 @@ def generate_avatar(
     return result.images[0].convert("RGB")
 
 
-# =====================================================
 # SAVE AVATAR TO SUPABASE
-# =====================================================
-
 def save_avatar(image_bytes, filename, style, prompt):
     if supabase is None:
         raise RuntimeError(
@@ -239,7 +210,6 @@ def save_avatar(image_bytes, filename, style, prompt):
         supabase.table("avatar_history").insert(
             record
         ).execute()
-
     except Exception as error:
         error_text = str(error).lower()
 
@@ -252,7 +222,6 @@ def save_avatar(image_bytes, filename, style, prompt):
             )
         ):
             record.pop("image_url", None)
-
             supabase.table("avatar_history").insert(
                 record
             ).execute()
@@ -262,24 +231,17 @@ def save_avatar(image_bytes, filename, style, prompt):
     return image_url, storage_path
 
 
-# =====================================================
 # HEADER
-# =====================================================
-
 st.markdown("""
 <div class="hero">
     <h1>🎨 Avatar Creator AI</h1>
-    <p>Transform your photo into a stylized avatar using
-    an open-source AI image-generation model.</p>
-    <p>Designed with lightweight settings for cloud hosting.</p>
+    <p>Transform your photo into a stylized avatar using AI.</p>
+    <p>Lightweight generation settings for cloud hosting.</p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# =====================================================
 # SIDEBAR SETTINGS
-# =====================================================
-
 with st.sidebar:
     st.header("🎨 Avatar Studio")
 
@@ -305,22 +267,16 @@ with st.sidebar:
         max_value=0.85,
         value=0.70,
         step=0.05,
-        help=(
-            "Higher values change the original image more, "
-            "but can change facial features."
-        ),
+        help="Higher values change the input photo more.",
     )
 
     steps = st.slider(
         "AI generation steps",
-        min_value=4,
-        max_value=10,
-        value=5,
+        min_value=2,
+        max_value=5,
+        value=2,
         step=1,
-        help=(
-            "Fewer steps are faster. More steps may improve "
-            "quality but take longer."
-        ),
+        help="Two steps are faster but may produce lower quality.",
     )
 
     seed = st.number_input(
@@ -334,10 +290,7 @@ with st.sidebar:
     st.caption(f"AI device: {DEVICE.upper()}")
 
 
-# =====================================================
 # UPLOAD AND GENERATION
-# =====================================================
-
 left, right = st.columns(2, gap="large")
 
 with left:
@@ -353,13 +306,11 @@ with left:
         "Describe your avatar",
         value=(
             "Transform the input photo into a beautiful "
-            "stylized portrait. Preserve the person's "
-            "general hairstyle, skin tone, pose and "
-            "recognizable facial features. Use clean "
-            "shading, detailed eyes, vibrant colors, "
-            "soft cinematic lighting and polished "
-            "digital illustration. Keep the same person "
-            "recognizable."
+            "stylized cartoon portrait. Preserve the person's "
+            "general hairstyle, skin tone, pose and recognizable "
+            "facial features. Use clean shading, expressive eyes, "
+            "vibrant colors and polished digital illustration. "
+            "Keep the same person recognizable."
         ),
         height=150,
     )
@@ -367,9 +318,8 @@ with left:
     negative_prompt = st.text_input(
         "Avoid",
         value=(
-            "blurry, low quality, distorted face, "
-            "deformed features, extra eyes, duplicate person, "
-            "watermark, text"
+            "blurry, distorted face, deformed features, "
+            "extra eyes, duplicate person, watermark, text"
         ),
     )
 
@@ -377,9 +327,7 @@ with left:
 
     if uploaded_file is not None:
         try:
-            original_image = Image.open(
-                uploaded_file
-            )
+            original_image = Image.open(uploaded_file)
             original_image = ImageOps.exif_transpose(
                 original_image
             ).convert("RGB")
@@ -389,7 +337,6 @@ with left:
                 caption="Original photo",
                 use_container_width=True,
             )
-
         except Exception:
             st.error("Could not open this image.")
             original_image = None
@@ -403,15 +350,11 @@ with left:
     if generate_clicked:
         if original_image is None:
             st.warning("Please upload a valid photo first.")
-
         elif not prompt.strip():
             st.warning("Please enter an avatar description.")
-
         else:
             try:
-                full_prompt = (
-                    f"{avatar_style}, {prompt.strip()}"
-                )
+                full_prompt = f"{avatar_style}, {prompt.strip()}"
 
                 with st.spinner(
                     "Generating your avatar. "
@@ -436,47 +379,37 @@ with left:
                     avatar_name.strip(),
                 ) or "avatar"
 
-                st.session_state[
-                    "generated_avatar_bytes"
-                ] = avatar_bytes
-
-                st.session_state[
-                    "generated_avatar_filename"
-                ] = clean_name + ".png"
-
-                st.session_state[
-                    "generated_avatar_style"
-                ] = avatar_style
-
-                st.session_state[
-                    "generated_avatar_prompt"
-                ] = full_prompt
-
-                # Reset save status for the new avatar.
-                st.session_state.pop(
-                    "saved_avatar_bytes", None
+                st.session_state["generated_avatar_bytes"] = (
+                    avatar_bytes
                 )
-                st.session_state.pop(
-                    "saved_avatar_url", None
+                st.session_state["generated_avatar_filename"] = (
+                    clean_name + ".png"
                 )
-                st.session_state.pop(
-                    "saved_avatar_path", None
+                st.session_state["generated_avatar_style"] = (
+                    avatar_style
                 )
+                st.session_state["generated_avatar_prompt"] = (
+                    full_prompt
+                )
+
+                for key in (
+                    "saved_avatar_bytes",
+                    "saved_avatar_url",
+                    "saved_avatar_path",
+                ):
+                    st.session_state.pop(key, None)
 
                 st.success("AI avatar generated successfully!")
 
             except Exception as error:
                 st.error(
                     "Avatar generation failed. "
-                    "See the error details below."
+                    "Check the error details below."
                 )
                 st.code(str(error))
 
 
-# =====================================================
 # PREVIEW, DOWNLOAD AND SAVE
-# =====================================================
-
 with right:
     st.subheader("2. Your generated avatar")
 
@@ -526,7 +459,6 @@ with right:
                 == avatar_bytes
             ):
                 st.info("This avatar has already been saved.")
-
             else:
                 try:
                     with st.spinner(
@@ -545,21 +477,17 @@ with right:
                             ),
                         )
 
-                    st.session_state[
-                        "saved_avatar_bytes"
-                    ] = avatar_bytes
-
-                    st.session_state[
-                        "saved_avatar_url"
-                    ] = image_url
-
-                    st.session_state[
-                        "saved_avatar_path"
-                    ] = storage_path
-
-                    st.success(
-                        "Avatar image and details saved!"
+                    st.session_state["saved_avatar_bytes"] = (
+                        avatar_bytes
                     )
+                    st.session_state["saved_avatar_url"] = (
+                        image_url
+                    )
+                    st.session_state["saved_avatar_path"] = (
+                        storage_path
+                    )
+
+                    st.success("Avatar and details saved!")
 
                 except Exception as error:
                     st.error(
@@ -582,21 +510,16 @@ with right:
             )
 
             if saved_url:
-                st.markdown(
-                    f"[View saved avatar]({saved_url})"
-                )
+                st.markdown(f"[View saved avatar]({saved_url})")
 
     else:
         st.info(
-            "Your avatar will appear here after generation. "
+            "Your generated avatar will appear here. "
             "Upload a photo and click Generate AI Avatar."
         )
 
 
-# =====================================================
 # BACKEND STATUS
-# =====================================================
-
 st.divider()
 
 with st.expander("Backend status"):
@@ -613,6 +536,5 @@ with st.expander("Backend status"):
     st.caption(
         "Model: Stable Diffusion image-to-image. "
         "No Hugging Face API token is configured by this code. "
-        "The public model must still be downloadable, and "
-        "generation speed depends on the available hardware."
+        "The public model must still be downloadable."
     )
